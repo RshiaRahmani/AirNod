@@ -1,0 +1,453 @@
+import AppKit
+import Foundation
+import IHeadActionCore
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private var settingsWindow: NSWindow?
+    private var axPollTimer: Timer?
+    private let tracker = HeadMotionTracker()
+    private let mouseController = HeadMouseController()
+    private let appState = AppState()
+    private var config = AppConfig()
+    private var isTrackingEnabled = false
+    private var lastErrorText: String?
+
+    private let statusMenuItem = NSMenuItem(title: "Status: Initializing...", action: nil, keyEquivalent: "")
+    private let lastGestureMenuItem = NSMenuItem(title: "Last Gesture: None yet", action: nil, keyEquivalent: "")
+    private let toggleMenuItem = NSMenuItem(title: "Start Tracking", action: #selector(toggleTracking), keyEquivalent: "t")
+    private let mappingsMenu = NSMenu(title: "Mappings")
+    private let sensitivityMenu = NSMenu(title: "Sensitivity")
+    private let isMonitorMode = CommandLine.arguments.contains("--monitor")
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !isMonitorMode, let bundleID = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            if let existing = others.first {
+                existing.activate()
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
+        NSApp.setActivationPolicy(.accessory)
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        setupMenu()
+        setupAppStateCallbacks()
+        reloadConfig()
+        configureTrackerCallbacks()
+        startTrackingIfPossible()
+        refreshUI()
+
+        if isMonitorMode {
+            let perms = ActionExecutor.permissionDetails()
+            let motion = HeadMotionTracker.currentStatus()
+            print("iHeadAction monitor started (threshold: \(config.detector.thresholdRadPerSec) rad/s)")
+            print("[Diag] bundle=\(Bundle.main.bundlePath) ax=\(perms.ax) postEvent=\(perms.postEvent) motionAuth=\(motion.authorizationDescription) mouseEnabled=\(config.mouse.enabled)")
+            fflush(stdout)
+        } else {
+            openSettingsWindow()
+        }
+
+        axPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let granted = ActionExecutor.isAccessibilityGranted(prompt: false)
+                if self.appState.accessibilityGranted != granted {
+                    self.appState.accessibilityGranted = granted
+                }
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        tracker.stop()
+    }
+
+    private func setupAppStateCallbacks() {
+        appState.onApplyConfig = { [weak self] updated in
+            guard let self else { return }
+            self.config = updated
+            self.tracker.detector.config = updated.detector
+            self.mouseController.config = updated.mouse
+            if !updated.mouse.enabled {
+                self.mouseController.reset()
+            }
+            do {
+                try ConfigStore.save(updated)
+                self.appState.statusBanner = "Saved to \(ConfigStore.defaultURL.path)"
+            } catch {
+                self.appState.statusBanner = "Save failed: \(error.localizedDescription)"
+            }
+            self.rebuildMappingsMenu()
+            self.refreshUI()
+        }
+
+        appState.onToggleTracking = { [weak self] in
+            self?.toggleTracking()
+        }
+
+        appState.onTestDirection = { [weak self] direction in
+            guard let self else { return }
+            let action = self.config.action(for: direction)
+            self.appState.lastGestureText = "\(direction.symbol) \(direction.displayName) → \(action.serialized) (test)"
+            do {
+                try ActionExecutor.execute(action)
+                self.appState.statusBanner = "Executed \(direction.symbol) \(direction.displayName): \(action.serialized)"
+                self.lastErrorText = nil
+            } catch {
+                self.appState.statusBanner = error.localizedDescription
+                self.lastErrorText = error.localizedDescription
+            }
+            self.refreshUI()
+        }
+    }
+
+    private func setupMenu() {
+        let menu = NSMenu()
+
+        statusMenuItem.isEnabled = false
+        lastGestureMenuItem.isEnabled = false
+        menu.addItem(statusMenuItem)
+        menu.addItem(lastGestureMenuItem)
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "Configure Shortcuts & Speed...", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        toggleMenuItem.target = self
+        menu.addItem(toggleMenuItem)
+
+        let mappingsItem = NSMenuItem(title: "Gesture Mappings", action: nil, keyEquivalent: "")
+        mappingsItem.submenu = mappingsMenu
+        menu.addItem(mappingsItem)
+
+        let sensitivityItem = NSMenuItem(title: "Sensitivity Presets", action: nil, keyEquivalent: "")
+        sensitivityItem.submenu = sensitivityMenu
+        buildSensitivityMenu()
+        menu.addItem(sensitivityItem)
+
+        menu.addItem(.separator())
+
+        let openConfigItem = NSMenuItem(title: "Open Config JSON...", action: #selector(openConfigFile), keyEquivalent: "")
+        openConfigItem.target = self
+        menu.addItem(openConfigItem)
+
+        let reloadConfigItem = NSMenuItem(title: "Reload Config", action: #selector(reloadConfigAction), keyEquivalent: "r")
+        reloadConfigItem.target = self
+        menu.addItem(reloadConfigItem)
+
+        let axItem = NSMenuItem(title: "Check Accessibility Permission...", action: #selector(requestAccessibility), keyEquivalent: "")
+        axItem.target = self
+        menu.addItem(axItem)
+
+        let installCLIItem = NSMenuItem(title: "Install CLI to ~/.local/bin", action: #selector(installCLI), keyEquivalent: "")
+        installCLIItem.target = self
+        menu.addItem(installCLIItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "Quit iHeadAction", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    private func buildSensitivityMenu() {
+        sensitivityMenu.removeAllItems()
+        let presets: [(String, Double)] = [
+            ("High (1.8 rad/s — subtle flick)", 1.8),
+            ("Medium (2.6 rad/s — default)", 2.6),
+            ("Low (3.5 rad/s — strong flick)", 3.5)
+        ]
+        for (title, threshold) in presets {
+            let item = NSMenuItem(title: title, action: #selector(selectSensitivity(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = threshold
+            sensitivityMenu.addItem(item)
+        }
+    }
+
+    private func configureTrackerCallbacks() {
+        final class SampleThrottle: @unchecked Sendable {
+            private let lock = NSLock()
+            private var lastPrint = Date.distantPast
+            private var lastUI = Date.distantPast
+            func shouldPrint(interval: TimeInterval = 0.1) -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                let now = Date()
+                guard now.timeIntervalSince(lastPrint) >= interval else { return false }
+                lastPrint = now
+                return true
+            }
+            func shouldUpdateUI(interval: TimeInterval = 0.05) -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                let now = Date()
+                guard now.timeIntervalSince(lastUI) >= interval else { return false }
+                lastUI = now
+                return true
+            }
+        }
+        let throttle = SampleThrottle()
+        let radToDeg = 180.0 / .pi
+        let monitor = isMonitorMode
+
+        let mouseCtrl = mouseController
+        mouseCtrl.onClick = { [weak self] label in
+            Task { @MainActor in
+                self?.appState.lastGestureText = label
+                self?.refreshUI()
+            }
+        }
+        mouseCtrl.onDwellProgress = { [weak self] progress in
+            Task { @MainActor in
+                self?.appState.dwellProgress = progress
+            }
+        }
+
+        tracker.onSample = { [weak self] sample in
+            mouseCtrl.process(sample)
+            if monitor && throttle.shouldPrint() {
+                let p = String(format: "%+6.1f", sample.pitch * radToDeg)
+                let r = String(format: "%+6.1f", sample.roll * radToDeg)
+                let y = String(format: "%+6.1f", sample.yaw * radToDeg)
+                let rx = String(format: "%+5.2f", sample.rotationX)
+                let rz = String(format: "%+5.2f", sample.rotationZ)
+                print("pose(deg) P:\(p) R:\(r) Y:\(y) | rate(rad/s) pitch:\(rx) yaw:\(rz)")
+                fflush(stdout)
+            }
+            guard throttle.shouldUpdateUI() else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                self.appState.pitchDeg = sample.pitch * radToDeg
+                self.appState.rollDeg = sample.roll * radToDeg
+                self.appState.yawDeg = sample.yaw * radToDeg
+                self.appState.pitchRate = sample.rotationX
+                self.appState.yawRate = sample.rotationZ
+            }
+        }
+
+        tracker.onConnectionChange = { [weak self] connected in
+            if monitor {
+                print(connected ? "[AirPods connected]" : "[AirPods disconnected]")
+                fflush(stdout)
+            }
+            Task { @MainActor in
+                self?.appState.isAirPodsConnected = connected
+                self?.refreshUI()
+            }
+        }
+
+        tracker.onError = { [weak self] error in
+            if monitor {
+                print("[Motion error] \(error.localizedDescription)")
+                fflush(stdout)
+            }
+            Task { @MainActor in
+                self?.lastErrorText = error.localizedDescription
+                self?.appState.statusBanner = error.localizedDescription
+                self?.refreshUI()
+            }
+        }
+
+        tracker.onGesture = { [weak self] direction, sample in
+            if monitor {
+                let rate = String(format: "rx=%+.2f rz=%+.2f", sample.rotationX, sample.rotationZ)
+                print(">>> GESTURE DETECTED: \(direction.symbol) \(direction.displayName.uppercased()) (\(rate))")
+                fflush(stdout)
+            }
+            Task { @MainActor in
+                guard let self else { return }
+                guard !self.config.mouse.enabled else { return }
+                let action = self.config.action(for: direction)
+                self.appState.lastGestureText = "\(direction.symbol) \(direction.displayName) → \(action.serialized)"
+                self.appState.lastTriggeredDirection = direction
+                do {
+                    try ActionExecutor.execute(action)
+                    self.lastErrorText = nil
+                } catch {
+                    self.lastErrorText = error.localizedDescription
+                    self.appState.statusBanner = error.localizedDescription
+                }
+                self.refreshUI()
+            }
+        }
+    }
+
+    private func reloadConfig() {
+        do {
+            config = try ConfigStore.load()
+            tracker.detector.config = config.detector
+            mouseController.config = config.mouse
+            appState.load(from: config)
+            lastErrorText = nil
+        } catch {
+            lastErrorText = error.localizedDescription
+        }
+        rebuildMappingsMenu()
+    }
+
+    private func rebuildMappingsMenu() {
+        mappingsMenu.removeAllItems()
+        for dir in GestureDirection.allCases {
+            let act = config.action(for: dir).serialized
+            let item = NSMenuItem(title: "\(dir.symbol) \(dir.displayName): \(act)", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            mappingsMenu.addItem(item)
+        }
+    }
+
+    private func startTrackingIfPossible() {
+        do {
+            try tracker.start()
+            isTrackingEnabled = true
+            lastErrorText = nil
+        } catch {
+            isTrackingEnabled = false
+            lastErrorText = error.localizedDescription
+            appState.statusBanner = error.localizedDescription
+        }
+    }
+
+    private func refreshUI() {
+        let motion = HeadMotionTracker.currentStatus()
+        appState.isTracking = isTrackingEnabled
+        appState.isAirPodsConnected = tracker.isConnected
+        appState.accessibilityGranted = ActionExecutor.isAccessibilityGranted(prompt: false)
+
+        let symbolName = isTrackingEnabled ? "headphones" : "headphones.slash"
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "iHeadAction")
+        }
+
+        if let err = lastErrorText {
+            statusMenuItem.title = "Status: \(err)"
+        } else if !motion.isAvailable {
+            statusMenuItem.title = "Status: Waiting for compatible AirPods"
+        } else if isTrackingEnabled {
+            statusMenuItem.title = tracker.isConnected ? "Status: Active (AirPods Connected)" : "Status: Active (Listening)"
+        } else {
+            statusMenuItem.title = "Status: Paused"
+        }
+
+        lastGestureMenuItem.title = "Last Gesture: \(appState.lastGestureText)"
+        toggleMenuItem.title = isTrackingEnabled ? "Pause Tracking" : "Start Tracking"
+
+        for item in sensitivityMenu.items {
+            if let value = item.representedObject as? Double {
+                item.state = abs(value - config.detector.thresholdRadPerSec) < 0.05 ? .on : .off
+            }
+        }
+    }
+
+    @objc private func openSettingsWindow() {
+        if settingsWindow == nil {
+            let hosting = NSHostingController(rootView: SettingsView(state: appState))
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "iHeadAction"
+            window.titlebarAppearsTransparent = true
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.setContentSize(NSSize(width: 760, height: 740))
+            window.center()
+            window.isReleasedWhenClosed = false
+            settingsWindow = window
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func toggleTracking() {
+        if isTrackingEnabled {
+            tracker.stop()
+            isTrackingEnabled = false
+        } else {
+            startTrackingIfPossible()
+        }
+        refreshUI()
+    }
+
+    @objc private func selectSensitivity(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? Double else { return }
+        config.detector.thresholdRadPerSec = value
+        tracker.detector.config = config.detector
+        appState.thresholdRadPerSec = value
+        try? ConfigStore.save(config)
+        refreshUI()
+    }
+
+    @objc private func openConfigFile() {
+        let url = ConfigStore.defaultURL
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? ConfigStore.save(config, to: url)
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func reloadConfigAction() {
+        reloadConfig()
+        refreshUI()
+    }
+
+    @objc private func requestAccessibility() {
+        let granted = ActionExecutor.isAccessibilityGranted(prompt: true)
+        appState.accessibilityGranted = granted
+        let alert = NSAlert()
+        alert.messageText = granted ? "Accessibility Permission Granted" : "Accessibility Permission Required"
+        alert.informativeText = granted
+            ? "Keyboard shortcut actions (key:...) are ready to use."
+            : "Enable iHeadAction in System Settings > Privacy & Security > Accessibility to use key: shortcut actions."
+        alert.runModal()
+    }
+
+    @objc private func installCLI() {
+        let cliSource = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS/ihead-action")
+        let localBin = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/bin", isDirectory: true)
+        let dest = localBin.appendingPathComponent("ihead-action")
+
+        let alert = NSAlert()
+        do {
+            guard FileManager.default.fileExists(atPath: cliSource.path) else {
+                throw NSError(domain: "iHeadAction", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Bundled CLI binary not found at \(cliSource.path)."
+                ])
+            }
+            try FileManager.default.createDirectory(at: localBin, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.createSymbolicLink(at: dest, withDestinationURL: cliSource)
+            alert.messageText = "CLI Installed"
+            alert.informativeText = "Linked ihead-action to \(dest.path).\nMake sure ~/.local/bin is in your PATH."
+        } catch {
+            alert.messageText = "CLI Install Failed"
+            alert.informativeText = error.localizedDescription
+        }
+        alert.runModal()
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}
+
+@main
+enum IHeadActionMain {
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+}

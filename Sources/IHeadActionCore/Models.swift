@@ -1,0 +1,324 @@
+import Foundation
+
+public enum GestureDirection: String, CaseIterable, Codable, Sendable, CustomStringConvertible {
+    case up
+    case down
+    case left
+    case right
+
+    public var description: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .up: return "Up"
+        case .down: return "Down"
+        case .left: return "Left"
+        case .right: return "Right"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .up: return "↑"
+        case .down: return "↓"
+        case .left: return "←"
+        case .right: return "→"
+        }
+    }
+}
+
+public struct HeadMotionSample: Sendable {
+    public let timestamp: TimeInterval
+    public let pitch: Double
+    public let roll: Double
+    public let yaw: Double
+    public let rotationX: Double
+    public let rotationY: Double
+    public let rotationZ: Double
+
+    public init(
+        timestamp: TimeInterval,
+        pitch: Double,
+        roll: Double,
+        yaw: Double,
+        rotationX: Double,
+        rotationY: Double,
+        rotationZ: Double
+    ) {
+        self.timestamp = timestamp
+        self.pitch = pitch
+        self.roll = roll
+        self.yaw = yaw
+        self.rotationX = rotationX
+        self.rotationY = rotationY
+        self.rotationZ = rotationZ
+    }
+}
+
+public enum MediaCommand: String, CaseIterable, Codable, Sendable {
+    case playPause = "play-pause"
+    case nextTrack = "next-track"
+    case prevTrack = "prev-track"
+    case volumeUp = "volume-up"
+    case volumeDown = "volume-down"
+    case mute = "mute"
+}
+
+public enum SystemCommand: String, CaseIterable, Codable, Sendable {
+    case nextSpace = "next-space"
+    case prevSpace = "prev-space"
+    case missionControl = "mission-control"
+    case showDesktop = "show-desktop"
+    case appExpose = "app-expose"
+    case switchApp = "switch-app"
+    case nextWindow = "next-window"
+    case spotlight = "spotlight"
+    case scrollUp = "scroll-up"
+    case scrollDown = "scroll-down"
+    case browserBack = "back"
+    case browserForward = "forward"
+    case newTab = "new-tab"
+    case closeTab = "close-tab"
+    case screenshot = "screenshot"
+    case lockScreen = "lock-screen"
+
+    public var displayName: String {
+        switch self {
+        case .nextSpace: return "Next Desktop / Space"
+        case .prevSpace: return "Previous Desktop / Space"
+        case .missionControl: return "Mission Control"
+        case .showDesktop: return "Show Desktop"
+        case .appExpose: return "App Exposé"
+        case .switchApp: return "Switch App (Cmd+Tab)"
+        case .nextWindow: return "Next Window"
+        case .spotlight: return "Spotlight Search"
+        case .scrollUp: return "Scroll Up"
+        case .scrollDown: return "Scroll Down"
+        case .browserBack: return "Back (Cmd+[)"
+        case .browserForward: return "Forward (Cmd+])"
+        case .newTab: return "New Tab (Cmd+T)"
+        case .closeTab: return "Close Tab (Cmd+W)"
+        case .screenshot: return "Screenshot (Cmd+Shift+4)"
+        case .lockScreen: return "Lock Screen"
+        }
+    }
+}
+
+public enum ActionSpec: Equatable, Sendable {
+    case key(String)
+    case shell(String)
+    case shortcut(String)
+    case media(MediaCommand)
+    case system(SystemCommand)
+    case none
+
+    public static func parse(_ raw: String) throws -> ActionSpec {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "none" {
+            return .none
+        }
+        guard let colonIndex = trimmed.firstIndex(of: ":") else {
+            throw ConfigError.invalidActionFormat(raw)
+        }
+        let kind = String(trimmed[..<colonIndex]).lowercased()
+        let value = String(trimmed[trimmed.index(after: colonIndex)...]).trimmingCharacters(in: .whitespaces)
+        guard !value.isEmpty else {
+            throw ConfigError.invalidActionFormat(raw)
+        }
+        switch kind {
+        case "key":
+            return .key(value)
+        case "shell", "cmd":
+            return .shell(value)
+        case "shortcut":
+            return .shortcut(value)
+        case "media":
+            guard let cmd = MediaCommand(rawValue: value.lowercased()) else {
+                throw ConfigError.unknownMediaCommand(value)
+            }
+            return .media(cmd)
+        case "system", "desktop", "mac":
+            guard let cmd = SystemCommand(rawValue: value.lowercased()) else {
+                throw ConfigError.unknownSystemCommand(value)
+            }
+            return .system(cmd)
+        default:
+            throw ConfigError.invalidActionFormat(raw)
+        }
+    }
+
+    public var serialized: String {
+        switch self {
+        case .key(let combo): return "key:\(combo)"
+        case .shell(let cmd): return "shell:\(cmd)"
+        case .shortcut(let name): return "shortcut:\(name)"
+        case .media(let media): return "media:\(media.rawValue)"
+        case .system(let sys): return "system:\(sys.rawValue)"
+        case .none: return "none"
+        }
+    }
+}
+
+extension ActionSpec: Codable {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        self = try ActionSpec.parse(raw)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(serialized)
+    }
+}
+
+public struct GestureDetectorConfig: Codable, Sendable, Equatable {
+    /// Minimum angular velocity (rad/s) required to trigger a fast head flick.
+    public var thresholdRadPerSec: Double
+    /// Minimum time (seconds) between consecutive gesture triggers.
+    public var cooldownSeconds: Double
+    /// Primary axis angular velocity must exceed secondary axis by this factor.
+    public var axisDominanceRatio: Double
+    /// Number of consecutive samples above threshold before triggering.
+    public var minSustainSamples: Int
+    /// Invert pitch axis (up/down).
+    public var invertPitch: Bool
+    /// Invert yaw axis (left/right).
+    public var invertYaw: Bool
+
+    public init(
+        thresholdRadPerSec: Double = 2.6,
+        cooldownSeconds: Double = 0.75,
+        axisDominanceRatio: Double = 1.4,
+        minSustainSamples: Int = 2,
+        invertPitch: Bool = false,
+        invertYaw: Bool = false
+    ) {
+        self.thresholdRadPerSec = thresholdRadPerSec
+        self.cooldownSeconds = cooldownSeconds
+        self.axisDominanceRatio = axisDominanceRatio
+        self.minSustainSamples = max(1, minSustainSamples)
+        self.invertPitch = invertPitch
+        self.invertYaw = invertYaw
+    }
+}
+
+public struct HeadMouseConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var sensitivity: Double
+    public var deadzoneRadPerSec: Double
+    public var dwellClickEnabled: Bool
+    public var dwellSeconds: Double
+    public var tiltClickEnabled: Bool
+    public var tiltThresholdRadPerSec: Double
+
+    public init(
+        enabled: Bool = false,
+        sensitivity: Double = 18.0,
+        deadzoneRadPerSec: Double = 0.14,
+        dwellClickEnabled: Bool = true,
+        dwellSeconds: Double = 0.85,
+        tiltClickEnabled: Bool = true,
+        tiltThresholdRadPerSec: Double = 2.2
+    ) {
+        self.enabled = enabled
+        self.sensitivity = sensitivity
+        self.deadzoneRadPerSec = deadzoneRadPerSec
+        self.dwellClickEnabled = dwellClickEnabled
+        self.dwellSeconds = dwellSeconds
+        self.tiltClickEnabled = tiltClickEnabled
+        self.tiltThresholdRadPerSec = tiltThresholdRadPerSec
+    }
+}
+
+public struct AppConfig: Codable, Sendable, Equatable {
+    public var detector: GestureDetectorConfig
+    public var actions: [String: ActionSpec]
+    public var mouse: HeadMouseConfig
+
+    public init(
+        detector: GestureDetectorConfig = GestureDetectorConfig(),
+        actions: [String: ActionSpec] = AppConfig.defaultActions,
+        mouse: HeadMouseConfig = HeadMouseConfig()
+    ) {
+        self.detector = detector
+        self.actions = actions
+        self.mouse = mouse
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case detector, actions, mouse
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.detector = try container.decodeIfPresent(GestureDetectorConfig.self, forKey: .detector) ?? GestureDetectorConfig()
+        self.actions = try container.decodeIfPresent([String: ActionSpec].self, forKey: .actions) ?? AppConfig.defaultActions
+        self.mouse = try container.decodeIfPresent(HeadMouseConfig.self, forKey: .mouse) ?? HeadMouseConfig()
+    }
+
+    public static let defaultActions: [String: ActionSpec] = [
+        GestureDirection.up.rawValue: .media(.volumeUp),
+        GestureDirection.down.rawValue: .media(.volumeDown),
+        GestureDirection.left.rawValue: .media(.prevTrack),
+        GestureDirection.right.rawValue: .media(.nextTrack)
+    ]
+
+    public func action(for direction: GestureDirection) -> ActionSpec {
+        actions[direction.rawValue] ?? .none
+    }
+
+    public mutating func setAction(_ action: ActionSpec, for direction: GestureDirection) {
+        actions[direction.rawValue] = action
+    }
+}
+
+public enum ConfigError: Error, LocalizedError {
+    case invalidActionFormat(String)
+    case unknownMediaCommand(String)
+    case unknownSystemCommand(String)
+    case invalidDirection(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidActionFormat(let raw):
+            return "Invalid action '\(raw)'. Expected format: system:<cmd>, media:<cmd>, key:<combo>, shell:<command>, shortcut:<name>, or none."
+        case .unknownMediaCommand(let cmd):
+            let valid = MediaCommand.allCases.map(\.rawValue).joined(separator: ", ")
+            return "Unknown media command '\(cmd)'. Valid commands: \(valid)."
+        case .unknownSystemCommand(let cmd):
+            let valid = SystemCommand.allCases.map(\.rawValue).joined(separator: ", ")
+            return "Unknown system command '\(cmd)'. Valid commands: \(valid)."
+        case .invalidDirection(let dir):
+            return "Invalid direction '\(dir)'. Expected one of: up, down, left, right."
+        }
+    }
+}
+
+public enum ConfigStore {
+    public static var defaultURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return home
+            .appendingPathComponent(".config", isDirectory: true)
+            .appendingPathComponent("ihead-action", isDirectory: true)
+            .appendingPathComponent("config.json", isDirectory: false)
+    }
+
+    public static func load(from url: URL = defaultURL) throws -> AppConfig {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return AppConfig()
+        }
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        return try decoder.decode(AppConfig.self, from: data)
+    }
+
+    public static func save(_ config: AppConfig, to url: URL = defaultURL) throws {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(config)
+        try data.write(to: url, options: .atomic)
+    }
+}
