@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupMenu()
         setupAppStateCallbacks()
         reloadConfig()
-        applyVisibilityPolicy(config.preferences.visibility)
+        applyVisibilityPolicy(config.preferences)
         configureTrackerCallbacks()
         startTrackingIfPossible()
         refreshUI()
@@ -81,16 +81,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func applyVisibilityPolicy(_ visibility: AppVisibilityMode) {
-        let target: NSApplication.ActivationPolicy = visibility.showsInDock ? .regular : .accessory
+    private func applyVisibilityPolicy(_ prefs: AppPreferences) {
+        let target: NSApplication.ActivationPolicy = prefs.showInDock ? .regular : .accessory
         if NSApp.activationPolicy() != target {
             NSApp.setActivationPolicy(target)
-            if visibility.showsInDock {
+            if prefs.showInDock {
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
 
-        if visibility.showsInMenuBar {
+        if prefs.showInMenuBar {
             if statusItem == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
                 item.menu = statusMenu
@@ -105,7 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setupAppStateCallbacks() {
         appState.onApplyConfig = { [weak self] updated in
             guard let self else { return }
-            let visibilityChanged = self.config.preferences.visibility != updated.preferences.visibility
+            let visibilityChanged =
+                self.config.preferences.showInDock != updated.preferences.showInDock ||
+                self.config.preferences.showInMenuBar != updated.preferences.showInMenuBar
             self.config = updated
             self.tracker.detector.config = updated.detector
             self.mouseController.config = updated.mouse
@@ -113,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.mouseController.reset()
             }
             if visibilityChanged {
-                self.applyVisibilityPolicy(updated.preferences.visibility)
+                self.applyVisibilityPolicy(updated.preferences)
             }
             do {
                 try ConfigStore.save(updated)
@@ -498,7 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func reloadConfigAction() {
         reloadConfig()
-        applyVisibilityPolicy(config.preferences.visibility)
+        applyVisibilityPolicy(config.preferences)
         refreshUI()
     }
 

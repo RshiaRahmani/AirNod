@@ -197,7 +197,8 @@ final class AppState: ObservableObject {
     @Published var tiltClickEnabled: Bool = true
 
     // App & Startup Preferences
-    @Published var visibility: AppVisibilityMode = .menuBarOnly
+    @Published var showInDock: Bool = false
+    @Published var showInMenuBar: Bool = true
     @Published var launchAtLogin: Bool = false
     @Published var openWindowOnLaunch: Bool = true
     @Published var keepRunningWhenClosed: Bool = true
@@ -239,7 +240,8 @@ final class AppState: ObservableObject {
         dwellSeconds = config.mouse.dwellSeconds
         tiltClickEnabled = config.mouse.tiltClickEnabled
 
-        visibility = config.preferences.visibility
+        showInDock = config.preferences.showInDock
+        showInMenuBar = config.preferences.showInMenuBar
         openWindowOnLaunch = config.preferences.openWindowOnLaunch
         keepRunningWhenClosed = config.preferences.keepRunningWhenClosed
         soundFeedback = config.preferences.soundFeedback
@@ -270,7 +272,8 @@ final class AppState: ObservableObject {
             tiltClickEnabled: tiltClickEnabled
         )
         let prefs = AppPreferences(
-            visibility: visibility,
+            showInDock: showInDock,
+            showInMenuBar: showInMenuBar,
             openWindowOnLaunch: openWindowOnLaunch,
             keepRunningWhenClosed: keepRunningWhenClosed,
             soundFeedback: soundFeedback
@@ -545,9 +548,8 @@ struct SettingsView: View {
             .buttonStyle(.borderedProminent)
             .tint(state.isTracking ? .orange : .blue)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .sectionCard(cornerRadius: 16)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 
     /// Spatialize-Stereo-style dynamic 3D head icon in the exact center with aligned 0°/45°/90°/180° dropdown pills.
@@ -999,9 +1001,8 @@ struct SettingsView: View {
             }
             Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .sectionCard(cornerRadius: 16)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 
     private var appPreferencesCard: some View {
@@ -1009,23 +1010,35 @@ struct SettingsView: View {
             Text("App & Startup")
                 .font(.headline)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("App Visibility")
-                    .font(.subheadline.weight(.medium))
-                Picker("App Visibility", selection: $state.visibility) {
-                    ForEach(AppVisibilityMode.allCases, id: \.self) { mode in
-                        Text(mode.displayName).tag(mode)
+            Toggle(
+                "Show on Dock",
+                isOn: Binding(
+                    get: { state.showInDock },
+                    set: { newValue in
+                        state.showInDock = newValue
+                        if !newValue && !state.showInMenuBar {
+                            state.showInMenuBar = true
+                        }
+                        state.applyChanges()
                     }
-                }
-                .labelsHidden()
-                .pickerStyle(.radioGroup)
-                .horizontalRadioGroupLayout()
-                .onChange(of: state.visibility) { _, _ in
-                    state.applyChanges()
-                }
-            }
+                )
+            )
+            .toggleStyle(.checkbox)
 
-            Divider()
+            Toggle(
+                "Show on Menu Bar",
+                isOn: Binding(
+                    get: { state.showInMenuBar },
+                    set: { newValue in
+                        state.showInMenuBar = newValue
+                        if !newValue && !state.showInDock {
+                            state.showInDock = true
+                        }
+                        state.applyChanges()
+                    }
+                )
+            )
+            .toggleStyle(.checkbox)
 
             Toggle(
                 "Open at Login (Start automatically on Mac startup)",
@@ -1034,18 +1047,22 @@ struct SettingsView: View {
                     set: { state.onSetLaunchAtLogin?($0) }
                 )
             )
+            .toggleStyle(.checkbox)
 
             Toggle("Open Settings Window on Launch", isOn: $state.openWindowOnLaunch)
+                .toggleStyle(.checkbox)
                 .onChange(of: state.openWindowOnLaunch) { _, _ in
                     state.applyChanges()
                 }
 
             Toggle("Keep Running in Background When Window Closed", isOn: $state.keepRunningWhenClosed)
+                .toggleStyle(.checkbox)
                 .onChange(of: state.keepRunningWhenClosed) { _, _ in
                     state.applyChanges()
                 }
 
             Toggle("Play Sound Feedback on Trigger", isOn: $state.soundFeedback)
+                .toggleStyle(.checkbox)
                 .onChange(of: state.soundFeedback) { _, _ in
                     state.applyChanges()
                 }
