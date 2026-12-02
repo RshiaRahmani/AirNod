@@ -225,6 +225,16 @@ final class AppState: ObservableObject {
     var onSetLaunchAtLogin: ((Bool) -> Void)?
     var onInstallCLI: (() -> Void)?
     var onOpenConfigFile: (() -> Void)?
+    var onRecenterCoordinates: (() -> Void)?
+
+    func openSpatialAudioSettings() {
+        if let soundURL = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") {
+            NSWorkspace.shared.open(soundURL)
+        } else if let btURL = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(btURL)
+        }
+        statusBanner = "Opened macOS Sound Settings — enable Spatial Audio for your AirPods there (no public macOS API toggles it directly)."
+    }
 
     func load(from config: AppConfig) {
         thresholdRadPerSec = config.detector.thresholdRadPerSec
@@ -558,11 +568,33 @@ struct SettingsView: View {
         let showCorners = state.advancedMode && state.controlMode == .gestures
 
         return VStack(spacing: 14) {
-            HStack {
-                Text(showCorners ? "8-Way Spatial HUD (45° Corners)" : "4-Way Spatial HUD")
+            HStack(spacing: 10) {
+                Text(showCorners ? "8-Way Spatial HUD (45° Corners)" : (state.controlMode == .mouse ? "Head Mouse HUD" : "4-Way Spatial HUD"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+
                 Spacer()
+
+                Button {
+                    if let action = state.onRecenterCoordinates {
+                        action()
+                    } else {
+                        state.recenterPose()
+                    }
+                } label: {
+                    Label("Center", systemImage: "scope")
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+
+                Button {
+                    state.openSpatialAudioSettings()
+                } label: {
+                    Label("Spatial Audio", systemImage: "person.spatialaudio.fill")
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+
                 if state.controlMode == .gestures {
                     Toggle("Advanced Mode (45° Corners)", isOn: $state.advancedMode)
                         .toggleStyle(.switch)

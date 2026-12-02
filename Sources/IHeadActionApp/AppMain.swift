@@ -151,6 +151,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.openConfigFile()
         }
 
+        appState.onRecenterCoordinates = { [weak self] in
+            self?.recenterCoordinates()
+        }
+
         appState.onToggleTracking = { [weak self] in
             self?.toggleTracking()
         }
@@ -194,6 +198,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         toggleMenuItem.target = self
         menu.addItem(toggleMenuItem)
+
+        let centerItem = NSMenuItem(title: "Center Coordinates", action: #selector(recenterCoordinates), keyEquivalent: "0")
+        centerItem.target = self
+        menu.addItem(centerItem)
+
+        let spatialItem = NSMenuItem(title: "Spatial Audio Settings...", action: #selector(openSpatialAudioSettingsAction), keyEquivalent: "")
+        spatialItem.target = self
+        menu.addItem(spatialItem)
 
         let mappingsItem = NSMenuItem(title: "Gesture Mappings", action: nil, keyEquivalent: "")
         mappingsItem.submenu = mappingsMenu
@@ -479,6 +491,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             startTrackingIfPossible()
         }
         refreshUI()
+    }
+
+    @objc private func recenterCoordinates() {
+        appState.recenterPose()
+        tracker.detector.reset()
+        if config.mouse.enabled {
+            mouseController.centerCursorOnMainScreen()
+            appState.statusBanner = "Centered head coordinates and mouse cursor"
+        } else {
+            appState.statusBanner = "Centered head coordinates (P: 0°, Y: 0°)"
+        }
+        refreshUI()
+    }
+
+    @objc private func openSpatialAudioSettingsAction() {
+        appState.openSpatialAudioSettings()
     }
 
     @objc private func selectSensitivity(_ sender: NSMenuItem) {

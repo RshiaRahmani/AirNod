@@ -40,6 +40,21 @@ public final class HeadMouseController: @unchecked Sendable {
         onDwellProgress?(0)
     }
 
+    public func centerCursorOnMainScreen() {
+        guard ActionExecutor.isAccessibilityGranted(prompt: false) else { return }
+        let mainBounds = CGDisplayBounds(CGMainDisplayID())
+        let centerPoint = CGPoint(x: mainBounds.midX, y: mainBounds.midY)
+        if let moveEvent = CGEvent(
+            mouseEventSource: nil,
+            mouseType: .mouseMoved,
+            mouseCursorPosition: centerPoint,
+            mouseButton: .left
+        ) {
+            moveEvent.post(tap: .cghidEventTap)
+        }
+        reset()
+    }
+
     public func process(_ sample: HeadMotionSample) {
         lock.lock()
         let cfg = config
