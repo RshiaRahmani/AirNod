@@ -6,7 +6,8 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu?
     private var settingsWindow: NSWindow?
     private var axPollTimer: Timer?
     private let tracker = HeadMotionTracker()
@@ -34,11 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         setupMenu()
         setupAppStateCallbacks()
         reloadConfig()
-        applyActivationPolicy(showInDock: config.preferences.showInDock)
+        applyVisibilityPolicy(config.preferences.visibility)
         configureTrackerCallbacks()
         startTrackingIfPossible()
         refreshUI()
@@ -81,28 +81,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func applyActivationPolicy(showInDock: Bool) {
-        let target: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
+    private func applyVisibilityPolicy(_ visibility: AppVisibilityMode) {
+        let target: NSApplication.ActivationPolicy = visibility.showsInDock ? .regular : .accessory
         if NSApp.activationPolicy() != target {
             NSApp.setActivationPolicy(target)
-            if showInDock {
+            if visibility.showsInDock {
                 NSApp.activate(ignoringOtherApps: true)
             }
+        }
+
+        if visibility.showsInMenuBar {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                item.menu = statusMenu
+                statusItem = item
+            }
+        } else if let existing = statusItem {
+            NSStatusBar.system.removeStatusItem(existing)
+            statusItem = nil
         }
     }
 
     private func setupAppStateCallbacks() {
         appState.onApplyConfig = { [weak self] updated in
             guard let self else { return }
-            let dockChanged = self.config.preferences.showInDock != updated.preferences.showInDock
+            let visibilityChanged = self.config.preferences.visibility != updated.preferences.visibility
             self.config = updated
             self.tracker.detector.config = updated.detector
             self.mouseController.config = updated.mouse
             if !updated.mouse.enabled {
                 self.mouseController.reset()
             }
-            if dockChanged {
-                self.applyActivationPolicy(showInDock: updated.preferences.showInDock)
+            if visibilityChanged {
+                self.applyVisibilityPolicy(updated.preferences.visibility)
             }
             do {
                 try ConfigStore.save(updated)
@@ -167,9 +178,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(lastGestureMenuItem)
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "Configure Shortcuts & Speed...", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: "Controls & Head HUD...", action: #selector(openControlsSection), keyEquivalent: "")
         settingsItem.target = self
         menu.addItem(settingsItem)
+
+        let prefsItem = NSMenuItem(title: "Preferences...", action: #selector(openPreferencesSection), keyEquivalent: ",")
+        prefsItem.target = self
+        menu.addItem(prefsItem)
+
+        let infoItem = NSMenuItem(title: "About & Check for Updates...", action: #selector(openInfoSection), keyEquivalent: "")
+        infoItem.target = self
+        menu.addItem(infoItem)
 
         toggleMenuItem.target = self
         menu.addItem(toggleMenuItem)
@@ -207,7 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        statusItem.menu = menu
+        statusMenu = menu
+        statusItem?.menu = menu
     }
 
     private func buildSensitivityMenu() {
@@ -390,7 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appState.accessibilityGranted = ActionExecutor.isAccessibilityGranted(prompt: false)
 
         let symbolName = isTrackingEnabled ? "headphones" : "headphones.slash"
-        if let button = statusItem.button {
+        if let button = statusItem?.button {
             button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "iHeadAction")
         }
 
@@ -423,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.backgroundColor = NSColor(white: 0.10, alpha: 1.0)
             window.titlebarAppearsTransparent = true
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.setContentSize(NSSize(width: 760, height: 740))
+            window.setContentSize(NSSize(width: 900, height: 740))
             window.center()
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -432,6 +452,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openControlsSection() {
+        appState.selectedSection = .controls
+        openSettingsWindow()
+    }
+
+    @objc private func openPreferencesSection() {
+        appState.selectedSection = .preferences
+        openSettingsWindow()
+    }
+
+    @objc private func openInfoSection() {
+        appState.selectedSection = .info
+        openSettingsWindow()
     }
 
     @objc private func toggleTracking() {
@@ -463,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func reloadConfigAction() {
         reloadConfig()
-        applyActivationPolicy(showInDock: config.preferences.showInDock)
+        applyVisibilityPolicy(config.preferences.visibility)
         refreshUI()
     }
 

@@ -274,34 +274,85 @@ public struct HeadMouseConfig: Codable, Sendable, Equatable {
     }
 }
 
+public enum AppVisibilityMode: String, CaseIterable, Codable, Sendable {
+    case menuBarOnly = "menu-bar-only"
+    case dockOnly = "dock-only"
+    case dockAndMenuBar = "dock-and-menu-bar"
+
+    public var displayName: String {
+        switch self {
+        case .menuBarOnly: return "Menu Bar Only"
+        case .dockOnly: return "Dock Only"
+        case .dockAndMenuBar: return "Dock & Menu Bar"
+        }
+    }
+
+    public var showsInDock: Bool {
+        self == .dockOnly || self == .dockAndMenuBar
+    }
+
+    public var showsInMenuBar: Bool {
+        self == .menuBarOnly || self == .dockAndMenuBar
+    }
+}
+
 public struct AppPreferences: Codable, Sendable, Equatable {
-    public var showInDock: Bool
+    public var visibility: AppVisibilityMode
     public var openWindowOnLaunch: Bool
     public var keepRunningWhenClosed: Bool
     public var soundFeedback: Bool
 
+    public var showInDock: Bool {
+        visibility.showsInDock
+    }
+
     public init(
-        showInDock: Bool = false,
+        visibility: AppVisibilityMode = .menuBarOnly,
         openWindowOnLaunch: Bool = true,
         keepRunningWhenClosed: Bool = true,
         soundFeedback: Bool = false
     ) {
-        self.showInDock = showInDock
+        self.visibility = visibility
+        self.openWindowOnLaunch = openWindowOnLaunch
+        self.keepRunningWhenClosed = keepRunningWhenClosed
+        self.soundFeedback = soundFeedback
+    }
+
+    public init(
+        showInDock: Bool,
+        openWindowOnLaunch: Bool = true,
+        keepRunningWhenClosed: Bool = true,
+        soundFeedback: Bool = false
+    ) {
+        self.visibility = showInDock ? .dockAndMenuBar : .menuBarOnly
         self.openWindowOnLaunch = openWindowOnLaunch
         self.keepRunningWhenClosed = keepRunningWhenClosed
         self.soundFeedback = soundFeedback
     }
 
     enum CodingKeys: String, CodingKey {
-        case showInDock, openWindowOnLaunch, keepRunningWhenClosed, soundFeedback
+        case visibility, showInDock, openWindowOnLaunch, keepRunningWhenClosed, soundFeedback
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.showInDock = try container.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
+        if let decodedVisibility = try container.decodeIfPresent(AppVisibilityMode.self, forKey: .visibility) {
+            self.visibility = decodedVisibility
+        } else {
+            let legacyDock = try container.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
+            self.visibility = legacyDock ? .dockAndMenuBar : .menuBarOnly
+        }
         self.openWindowOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
         self.keepRunningWhenClosed = try container.decodeIfPresent(Bool.self, forKey: .keepRunningWhenClosed) ?? true
         self.soundFeedback = try container.decodeIfPresent(Bool.self, forKey: .soundFeedback) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(visibility, forKey: .visibility)
+        try container.encode(openWindowOnLaunch, forKey: .openWindowOnLaunch)
+        try container.encode(keepRunningWhenClosed, forKey: .keepRunningWhenClosed)
+        try container.encode(soundFeedback, forKey: .soundFeedback)
     }
 }
 

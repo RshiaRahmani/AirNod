@@ -115,7 +115,7 @@ final class GestureDetectorTests: XCTestCase {
 
         var custom = AppConfig()
         custom.preferences = AppPreferences(
-            showInDock: true,
+            visibility: .dockOnly,
             openWindowOnLaunch: false,
             keepRunningWhenClosed: false,
             soundFeedback: true
@@ -123,5 +123,15 @@ final class GestureDetectorTests: XCTestCase {
         let data = try JSONEncoder().encode(custom)
         let roundTripped = try JSONDecoder().decode(AppConfig.self, from: data)
         XCTAssertEqual(roundTripped.preferences, custom.preferences)
+        XCTAssertTrue(roundTripped.preferences.showInDock)
+        XCTAssertFalse(roundTripped.preferences.visibility.showsInMenuBar)
+
+        let legacyDockJSON = """
+        {
+          "preferences": { "showInDock": true }
+        }
+        """.data(using: .utf8)!
+        let decodedLegacyDock = try JSONDecoder().decode(AppConfig.self, from: legacyDockJSON)
+        XCTAssertEqual(decodedLegacyDock.preferences.visibility, .dockAndMenuBar)
     }
 }

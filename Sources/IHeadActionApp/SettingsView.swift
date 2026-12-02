@@ -2,6 +2,30 @@ import AppKit
 import IHeadActionCore
 import SwiftUI
 
+enum SidebarSection: String, CaseIterable, Identifiable {
+    case controls = "Controls"
+    case preferences = "Preferences"
+    case info = "Info"
+
+    var id: String { rawValue }
+
+    var iconName: String {
+        switch self {
+        case .controls: return "person.fill"
+        case .preferences: return "gearshape.fill"
+        case .info: return "info.circle.fill"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .controls: return "Head Tracking & Actions"
+        case .preferences: return "App & Startup"
+        case .info: return "About & Updates"
+        }
+    }
+}
+
 enum ControlMode: String, CaseIterable, Identifiable {
     case gestures = "Gestures"
     case mouse = "Head Mouse"
@@ -173,7 +197,7 @@ final class AppState: ObservableObject {
     @Published var tiltClickEnabled: Bool = true
 
     // App & Startup Preferences
-    @Published var showInDock: Bool = false
+    @Published var visibility: AppVisibilityMode = .menuBarOnly
     @Published var launchAtLogin: Bool = false
     @Published var openWindowOnLaunch: Bool = true
     @Published var keepRunningWhenClosed: Bool = true
@@ -215,7 +239,7 @@ final class AppState: ObservableObject {
         dwellSeconds = config.mouse.dwellSeconds
         tiltClickEnabled = config.mouse.tiltClickEnabled
 
-        showInDock = config.preferences.showInDock
+        visibility = config.preferences.visibility
         openWindowOnLaunch = config.preferences.openWindowOnLaunch
         keepRunningWhenClosed = config.preferences.keepRunningWhenClosed
         soundFeedback = config.preferences.soundFeedback
@@ -246,7 +270,7 @@ final class AppState: ObservableObject {
             tiltClickEnabled: tiltClickEnabled
         )
         let prefs = AppPreferences(
-            showInDock: showInDock,
+            visibility: visibility,
             openWindowOnLaunch: openWindowOnLaunch,
             keepRunningWhenClosed: keepRunningWhenClosed,
             soundFeedback: soundFeedback
@@ -258,6 +282,85 @@ final class AppState: ObservableObject {
         let updated = buildConfig()
         onApplyConfig?(updated)
         accessibilityGranted = ActionExecutor.isAccessibilityGranted(prompt: false)
+    }
+
+    @Published var selectedSection: SidebarSection = .controls
+    @Published var isCheckingUpdates: Bool = false
+    @Published var updateStatusText: String?
+    @Published var updateDownloadURL: URL?
+
+    var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    }
+
+    var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+    }
+
+    let creatorName = "Arshia Rahmanin"
+    let githubRepoURL = URL(string: "https://github.com/RshiaRahmani/ihead-action")!
+
+    func checkForUpdates() async {
+        isCheckingUpdates = true
+        updateDownloadURL = nil
+        updateStatusText = "Checking GitHub releases..."
+        defer { isCheckingUpdates = false }
+
+        guard let apiURL = URL(string: "https://api.github.com/repos/RshiaRahmani/ihead-action/releases/latest") else {
+            updateStatusText = "Invalid update URL."
+            return
+        }
+
+        var request = URLRequest(url: apiURL)
+        request.timeoutInterval = 10
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                updateStatusText = "Unexpected server response."
+                return
+            }
+
+            if http.statusCode == 404 {
+                updateStatusText = "No releases published yet — running v\(appVersion) (Build \(buildNumber))."
+                return
+            }
+
+            guard (200...299).contains(http.statusCode) else {
+                updateStatusText = "Update check returned HTTP \(http.statusCode)."
+                return
+            }
+
+            struct GitHubRelease: Decodable {
+                let tag_name: String
+                let html_url: String
+            }
+
+            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            let latestClean = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+
+            if Self.isVersion(latestClean, newerThan: appVersion) {
+                updateStatusText = "Update available: v\(latestClean) (installed: v\(appVersion))."
+                updateDownloadURL = URL(string: release.html_url)
+            } else {
+                updateStatusText = "You're up to date — v\(appVersion) (Build \(buildNumber))."
+            }
+        } catch {
+            updateStatusText = "Update check failed: \(error.localizedDescription)"
+        }
+    }
+
+    private static func isVersion(_ candidate: String, newerThan current: String) -> Bool {
+        let lhs = candidate.split(separator: ".").compactMap { Int($0) }
+        let rhs = current.split(separator: ".").compactMap { Int($0) }
+        let count = max(lhs.count, rhs.count)
+        for i in 0..<count {
+            let a = i < lhs.count ? lhs[i] : 0
+            let b = i < rhs.count ? rhs[i] : 0
+            if a != b { return a > b }
+        }
+        return false
     }
 
     func resetDefaults() {
@@ -272,33 +375,133 @@ struct SettingsView: View {
     @State private var keyMonitor: Any?
 
     var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+                .overlay(Color.white.opacity(0.08))
+            detailContent
+        }
+        .frame(minWidth: 880, minHeight: 700)
+        .preferredColorScheme(.dark)
+        .onDisappear {
+            stopRecordingShortcut()
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(white: 0.20))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("iHeadAction")
+                        .font(.headline)
+                    Text("v\(state.appVersion) (\(state.buildNumber))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 12)
+
+            VStack(spacing: 6) {
+                ForEach(SidebarSection.allCases) { section in
+                    let isSelected = state.selectedSection == section
+                    Button {
+                        state.selectedSection = section
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: section.iconName)
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(width: 20)
+                                .foregroundStyle(isSelected ? .white : .secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(section.rawValue)
+                                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? .white : .primary)
+                                Text(section.subtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(isSelected ? Color(white: 0.22) : Color.clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .focusable(false)
+                }
+            }
+
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(state.isAirPodsConnected ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(state.isAirPodsConnected ? "AirPods Connected" : "Waiting for AirPods")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(state.isTracking ? "Tracking Active" : "Tracking Paused")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sectionCard(cornerRadius: 12)
+        }
+        .padding(12)
+        .frame(width: 220)
+        .frame(maxHeight: .infinity)
+        .background(Color(white: 0.125))
+    }
+
+    private var detailContent: some View {
         ZStack {
             Color(white: 0.095)
                 .ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 16) {
-                    topBar
-                    spatialHeadHeader
-                    if !state.accessibilityGranted {
-                        accessibilityBanner
+                    switch state.selectedSection {
+                    case .controls:
+                        topBar
+                        spatialHeadHeader
+                        if !state.accessibilityGranted {
+                            accessibilityBanner
+                        }
+                        if state.controlMode == .gestures {
+                            gestureSpeedCard
+                            customActionsCard
+                        } else {
+                            headMouseCard
+                        }
+                        footerBar
+                    case .preferences:
+                        preferencesPageHeader
+                        appPreferencesCard
+                        toolsAndPermissionsCard
+                    case .info:
+                        infoPage
                     }
-                    if state.controlMode == .gestures {
-                        gestureSpeedCard
-                        customActionsCard
-                    } else {
-                        headMouseCard
-                    }
-                    appPreferencesCard
-                    footerBar
                 }
                 .padding(20)
             }
-        }
-        .frame(minWidth: 740, minHeight: 720)
-        .preferredColorScheme(.dark)
-        .onDisappear {
-            stopRecordingShortcut()
         }
     }
 
@@ -349,7 +552,7 @@ struct SettingsView: View {
 
     /// Spatialize-Stereo-style dynamic 3D head icon in the exact center with aligned 0°/45°/90°/180° dropdown pills.
     private var spatialHeadHeader: some View {
-        let colWidth: CGFloat = 190
+        let colWidth: CGFloat = 178
         let showCorners = state.advancedMode && state.controlMode == .gestures
 
         return VStack(spacing: 14) {
@@ -785,22 +988,39 @@ struct SettingsView: View {
         }
     }
 
+    private var preferencesPageHeader: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Preferences")
+                    .font(.title2.bold())
+                Text("Configure Dock visibility, startup behavior, and macOS integrations.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .sectionCard(cornerRadius: 16)
+    }
+
     private var appPreferencesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("App & Startup")
                 .font(.headline)
 
-            HStack {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("App Visibility")
-                Spacer()
-                Picker("App Visibility", selection: $state.showInDock) {
-                    Text("Menu Bar Only").tag(false)
-                    Text("Dock & Menu Bar").tag(true)
+                    .font(.subheadline.weight(.medium))
+                Picker("App Visibility", selection: $state.visibility) {
+                    ForEach(AppVisibilityMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
                 }
                 .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 260)
-                .onChange(of: state.showInDock) { _, _ in
+                .pickerStyle(.radioGroup)
+                .horizontalRadioGroupLayout()
+                .onChange(of: state.visibility) { _, _ in
                     state.applyChanges()
                 }
             }
@@ -829,8 +1049,15 @@ struct SettingsView: View {
                 .onChange(of: state.soundFeedback) { _, _ in
                     state.applyChanges()
                 }
+        }
+        .padding(16)
+        .sectionCard(cornerRadius: 18)
+    }
 
-            Divider()
+    private var toolsAndPermissionsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("CLI, Config & Permissions")
+                .font(.headline)
 
             HStack(spacing: 10) {
                 Button("Install CLI (~/.local/bin)") {
@@ -846,10 +1073,117 @@ struct SettingsView: View {
                     }
                 }
             }
-            .controlSize(.small)
+            .controlSize(.regular)
+
+            if let banner = state.statusBanner {
+                Text(banner)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(16)
         .sectionCard(cornerRadius: 18)
+    }
+
+    private var infoPage: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(white: 0.22))
+                        .frame(width: 76, height: 76)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        )
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 38, weight: .medium))
+                        .foregroundStyle(.white)
+                }
+
+                Text("iHeadAction")
+                    .font(.title.bold())
+
+                Text("Version \(state.appVersion) (Build \(state.buildNumber))")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Text("AirPods head-gesture shortcuts, 45° spatial triggers, and Head Mouse control for macOS.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(22)
+            .sectionCard(cornerRadius: 20)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Creator & Repository")
+                    .font(.headline)
+
+                infoRow(label: "Creator", value: state.creatorName)
+                Divider()
+                infoRow(label: "Version", value: state.appVersion)
+                Divider()
+                infoRow(label: "Build", value: state.buildNumber)
+                Divider()
+                HStack {
+                    Text("GitHub Repository")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Link(destination: state.githubRepoURL) {
+                        HStack(spacing: 5) {
+                            Text("github.com/RshiaRahmani/ihead-action")
+                            Image(systemName: "arrow.up.right.square")
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .sectionCard(cornerRadius: 18)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Updates")
+                            .font(.headline)
+                        Text(state.updateStatusText ?? "Current version: v\(state.appVersion) (Build \(state.buildNumber))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if state.isCheckingUpdates {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    if let downloadURL = state.updateDownloadURL {
+                        Link("Open Release", destination: downloadURL)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    Button("Check for Updates") {
+                        Task {
+                            await state.checkForUpdates()
+                        }
+                    }
+                    .disabled(state.isCheckingUpdates)
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(16)
+            .sectionCard(cornerRadius: 18)
+        }
+    }
+
+    private func infoRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .fontWeight(.medium)
+                .textSelection(.enabled)
+        }
     }
 
     private var footerBar: some View {
