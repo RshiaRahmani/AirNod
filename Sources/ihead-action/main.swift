@@ -10,12 +10,13 @@ private struct CLIOptions {
     var verbose: Bool = false
     var invertPitch: Bool = false
     var invertYaw: Bool = false
+    var advancedMode: Bool?
     var positional: [String] = []
 }
 
 private func printUsage() {
     print("""
-    ihead-action — Track AirPods head gestures (fast up/down/left/right) and trigger macOS actions
+    ihead-action — Track AirPods head gestures (up/down/left/right + optional 45° corners) and trigger macOS actions
 
     USAGE:
       ihead-action [command] [options]
@@ -27,14 +28,16 @@ private func printUsage() {
       config [subcommand]     Show or edit gesture-to-action mappings:
                                 config                  Print current configuration
                                 config init             Write default config to ~/.config/ihead-action/config.json
-                                config set <dir> <act>  Bind up|down|left|right to an action
-      test-gesture <dir>      Simulate a gesture (up|down|left|right) and run its action
+                                config advanced <on|off> Enable/disable 8-way 45° corner gestures
+                                config set <dir> <act>  Bind up|down|left|right|up-left|up-right|down-left|down-right
+      test-gesture <dir>      Simulate a gesture and run its action
       help                    Show this help message
 
     OPTIONS:
       --threshold <rad/s>     Angular velocity threshold for fast flicks (default: 2.6)
       --cooldown <sec>        Minimum seconds between triggers (default: 0.75)
       --config <path>         Path to config JSON file
+      --advanced              Enable 8-way 45° corner gesture detection
       --invert-pitch          Flip up/down axis
       --invert-yaw            Flip left/right axis
       --dry-run               Detect gestures without executing actions
@@ -42,6 +45,7 @@ private func printUsage() {
       -h, --help              Show help
 
     ACTION FORMATS:
+      system:<cmd>            next-space | prev-space | mission-control | show-desktop | app-expose | ...
       media:<cmd>             play-pause | next-track | prev-track | volume-up | volume-down | mute
       key:<combo>             e.g. cmd+shift+space, ctrl+right, f11
       shortcut:<name>         Run an Apple Shortcuts workflow by name
@@ -72,6 +76,8 @@ private func parseOptions(_ args: [String]) -> CLIOptions? {
             opts.invertPitch = true
         case "--invert-yaw":
             opts.invertYaw = true
+        case "--advanced":
+            opts.advancedMode = true
         case "--threshold":
             index += 1
             guard index < args.count, let val = Double(args[index]) else {
@@ -112,6 +118,7 @@ private func loadConfiguredApp(_ opts: CLIOptions) throws -> AppConfig {
     if let c = opts.cooldown { config.detector.cooldownSeconds = c }
     if opts.invertPitch { config.detector.invertPitch = true }
     if opts.invertYaw { config.detector.invertYaw = true }
+    if let adv = opts.advancedMode { config.detector.advancedMode = adv }
     return config
 }
 
@@ -129,20 +136,36 @@ private func runConfigCommand(_ opts: CLIOptions) throws {
     switch sub {
     case "show":
         let config = try loadConfiguredApp(opts)
-        print("Config file: \(opts.configURL.path) (\(FileManager.default.fileExists(atPath: opts.configURL.path) ? "exists" : "using defaults"))")
-        print("Threshold  : \(config.detector.thresholdRadPerSec) rad/s")
-        print("Cooldown   : \(config.detector.cooldownSeconds) s")
+        print("Config file  : \(opts.configURL.path) (\(FileManager.default.fileExists(atPath: opts.configURL.path) ? "exists" : "using defaults"))")
+        print("Threshold    : \(config.detector.thresholdRadPerSec) rad/s")
+        print("Cooldown     : \(config.detector.cooldownSeconds) s")
+        print("Advanced Mode: \(config.detector.advancedMode ? "on (8-way 45° corners)" : "off (4-way)")")
         print("Mappings:")
-        for dir in GestureDirection.allCases {
-            print("  \(dir.symbol) \(dir.rawValue.padding(toLength: 6, withPad: " ", startingAt: 0)) -> \(config.action(for: dir).serialized)")
+        let dirs = config.detector.advancedMode ? GestureDirection.allCases : GestureDirection.cardinalDirections
+        for dir in dirs {
+            print("  \(dir.symbol) \(dir.rawValue.padding(toLength: 10, withPad: " ", startingAt: 0)) -> \(config.action(for: dir).serialized)")
         }
     case "init":
         let config = AppConfig()
         try ConfigStore.save(config, to: opts.configURL)
         print("Wrote default configuration to \(opts.configURL.path)")
+    case "advanced":
+        guard opts.positional.count >= 2 else {
+            fputs("Usage: ihead-action config advanced <on|off>\n", stderr)
+            exit(1)
+        }
+        let val = opts.positional[1].lowercased()
+        guard val == "on" || val == "off" || val == "true" || val == "false" else {
+            fputs("Usage: ihead-action config advanced <on|off>\n", stderr)
+            exit(1)
+        }
+        var config = try ConfigStore.load(from: opts.configURL)
+        config.detector.advancedMode = (val == "on" || val == "true")
+        try ConfigStore.save(config, to: opts.configURL)
+        print("Advanced Mode (45° corners): \(config.detector.advancedMode ? "on" : "off")")
     case "set":
         guard opts.positional.count >= 3 else {
-            fputs("Usage: ihead-action config set <up|down|left|right> <action>\n", stderr)
+            fputs("Usage: ihead-action config set <dir> <action>\n", stderr)
             exit(1)
         }
         let dirRaw = opts.positional[1].lowercased()
@@ -156,7 +179,7 @@ private func runConfigCommand(_ opts: CLIOptions) throws {
         try ConfigStore.save(config, to: opts.configURL)
         print("Updated \(direction.symbol) \(direction.rawValue) -> \(action.serialized)")
     default:
-        fputs("Unknown config subcommand '\(sub)'. Use: show | init | set\n", stderr)
+        fputs("Unknown config subcommand '\(sub)'. Use: show | init | advanced | set\n", stderr)
         exit(1)
     }
 }
@@ -164,7 +187,8 @@ private func runConfigCommand(_ opts: CLIOptions) throws {
 private func runTestGesture(_ opts: CLIOptions) throws {
     guard let dirRaw = opts.positional.first?.lowercased(),
           let direction = GestureDirection(rawValue: dirRaw) else {
-        fputs("Usage: ihead-action test-gesture <up|down|left|right>\n", stderr)
+        let valid = GestureDirection.allCases.map(\.rawValue).joined(separator: "|")
+        fputs("Usage: ihead-action test-gesture <\(valid)>\n", stderr)
         exit(1)
     }
     let config = try loadConfiguredApp(opts)
@@ -181,11 +205,12 @@ private func runTracking(monitorOnly: Bool, opts: CLIOptions) throws {
     let radToDeg = 180.0 / .pi
 
     if monitorOnly {
-        print("Monitoring AirPods head motion (threshold: \(config.detector.thresholdRadPerSec) rad/s). Press Ctrl+C to stop.")
+        print("Monitoring AirPods head motion (threshold: \(config.detector.thresholdRadPerSec) rad/s, mode: \(config.detector.advancedMode ? "8-way" : "4-way")). Press Ctrl+C to stop.")
     } else {
-        print("ihead-action started (threshold: \(config.detector.thresholdRadPerSec) rad/s, cooldown: \(config.detector.cooldownSeconds)s)\(opts.dryRun ? " [dry-run]" : "")")
-        for dir in GestureDirection.allCases {
-            print("  \(dir.symbol) \(dir.rawValue.padding(toLength: 6, withPad: " ", startingAt: 0)) -> \(config.action(for: dir).serialized)")
+        print("ihead-action started (threshold: \(config.detector.thresholdRadPerSec) rad/s, cooldown: \(config.detector.cooldownSeconds)s, mode: \(config.detector.advancedMode ? "8-way" : "4-way"))\(opts.dryRun ? " [dry-run]" : "")")
+        let dirs = config.detector.advancedMode ? GestureDirection.allCases : GestureDirection.cardinalDirections
+        for dir in dirs {
+            print("  \(dir.symbol) \(dir.rawValue.padding(toLength: 10, withPad: " ", startingAt: 0)) -> \(config.action(for: dir).serialized)")
         }
         print("Waiting for AirPods head motion... Press Ctrl+C to stop.")
     }

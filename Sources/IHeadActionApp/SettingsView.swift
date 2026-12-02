@@ -113,8 +113,38 @@ final class AppState: ObservableObject {
     @Published var pitchDeg: Double = 0
     @Published var rollDeg: Double = 0
     @Published var yawDeg: Double = 0
+    @Published var pitchOffsetDeg: Double = 0
+    @Published var rollOffsetDeg: Double = 0
+    @Published var yawOffsetDeg: Double = 0
+    var hasAutoCentered: Bool = false
     @Published var pitchRate: Double = 0
     @Published var yawRate: Double = 0
+
+    var centeredPitchDeg: Double {
+        let delta = normalizeAngle(pitchDeg - pitchOffsetDeg)
+        return invertPitch ? -delta : delta
+    }
+    var centeredRollDeg: Double {
+        normalizeAngle(rollDeg - rollOffsetDeg)
+    }
+    var centeredYawDeg: Double {
+        let delta = normalizeAngle(yawDeg - yawOffsetDeg)
+        return invertYaw ? -delta : delta
+    }
+
+    func recenterPose() {
+        pitchOffsetDeg = pitchDeg
+        rollOffsetDeg = rollDeg
+        yawOffsetDeg = yawDeg
+        hasAutoCentered = true
+    }
+
+    private func normalizeAngle(_ deg: Double) -> Double {
+        var angle = deg.truncatingRemainder(dividingBy: 360.0)
+        if angle > 180 { angle -= 360 }
+        if angle < -180 { angle += 360 }
+        return angle
+    }
 
     @Published var lastGestureText: String = "None yet"
     @Published var lastTriggeredDirection: GestureDirection?
@@ -126,6 +156,7 @@ final class AppState: ObservableObject {
     @Published var cooldownSeconds: Double = 0.75
     @Published var invertPitch: Bool = false
     @Published var invertYaw: Bool = false
+    @Published var advancedMode: Bool = false
 
     // Head Mouse Settings
     @Published var mouseSensitivity: Double = 18.0
@@ -136,10 +167,18 @@ final class AppState: ObservableObject {
 
     @Published var bindings: [GestureDirection: DirectionBinding] = [
         .up: DirectionBinding(from: .system(.missionControl)),
+        .upRight: DirectionBinding(from: .none),
+        .right: DirectionBinding(from: .system(.nextSpace)),
+        .downRight: DirectionBinding(from: .none),
         .down: DirectionBinding(from: .media(.playPause)),
+        .downLeft: DirectionBinding(from: .none),
         .left: DirectionBinding(from: .system(.prevSpace)),
-        .right: DirectionBinding(from: .system(.nextSpace))
+        .upLeft: DirectionBinding(from: .none)
     ]
+
+    var activeDirections: [GestureDirection] {
+        advancedMode ? GestureDirection.allCases : GestureDirection.cardinalDirections
+    }
 
     var onApplyConfig: ((AppConfig) -> Void)?
     var onToggleTracking: (() -> Void)?
@@ -150,6 +189,7 @@ final class AppState: ObservableObject {
         cooldownSeconds = config.detector.cooldownSeconds
         invertPitch = config.detector.invertPitch
         invertYaw = config.detector.invertYaw
+        advancedMode = config.detector.advancedMode
 
         controlMode = config.mouse.enabled ? .mouse : .gestures
         mouseSensitivity = config.mouse.sensitivity
@@ -172,7 +212,8 @@ final class AppState: ObservableObject {
             thresholdRadPerSec: thresholdRadPerSec,
             cooldownSeconds: cooldownSeconds,
             invertPitch: invertPitch,
-            invertYaw: invertYaw
+            invertYaw: invertYaw,
+            advancedMode: advancedMode
         )
         let mouse = HeadMouseConfig(
             enabled: controlMode == .mouse,
@@ -206,12 +247,11 @@ struct SettingsView: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color.blue.opacity(0.16),
-                    Color.purple.opacity(0.12),
-                    Color.cyan.opacity(0.10)
+                    Color(white: 0.13),
+                    Color(white: 0.09)
                 ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                startPoint: .top,
+                endPoint: .bottom
             )
             .ignoresSafeArea()
 
@@ -234,6 +274,7 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 740, minHeight: 720)
+        .preferredColorScheme(.dark)
         .onDisappear {
             stopRecordingShortcut()
         }
@@ -284,108 +325,134 @@ struct SettingsView: View {
         .liquidGlassCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    /// Spatialize-Stereo-style dynamic head icon in the center with directional dropdowns on each side.
+    /// Spatialize-Stereo-style dynamic 3D head icon in the exact center with aligned 0°/45°/90°/180° dropdown pills.
     private var spatialHeadHeader: some View {
-        VStack(spacing: 12) {
-            // Top (Up) dropdown
-            directionDropdownPill(direction: .up)
+        let colWidth: CGFloat = 190
+        let showCorners = state.advancedMode && state.controlMode == .gestures
 
-            HStack(spacing: 16) {
-                // Left side dropdown
-                directionDropdownPill(direction: .left)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-
-                // Dynamic 3D Head Icon (Spatialize Stereo style)
-                dynamicHeadOrb
-
-                // Right side dropdown
-                directionDropdownPill(direction: .right)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        return VStack(spacing: 14) {
+            HStack {
+                Text(showCorners ? "8-Way Spatial HUD (45° Corners)" : "4-Way Spatial HUD")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if state.controlMode == .gestures {
+                    Toggle("Advanced Mode (45° Corners)", isOn: $state.advancedMode)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .font(.caption.weight(.medium))
+                        .onChange(of: state.advancedMode) { _, _ in
+                            state.applyChanges()
+                        }
+                }
             }
 
-            // Bottom (Down) dropdown
-            directionDropdownPill(direction: .down)
+            Grid(alignment: .center, horizontalSpacing: 16, verticalSpacing: 14) {
+                GridRow {
+                    if showCorners {
+                        directionDropdownPill(direction: .upLeft, width: colWidth)
+                    } else {
+                        Color.clear.frame(width: colWidth, height: 48)
+                    }
+
+                    directionDropdownPill(direction: .up, width: colWidth)
+
+                    if showCorners {
+                        directionDropdownPill(direction: .upRight, width: colWidth)
+                    } else {
+                        Color.clear.frame(width: colWidth, height: 48)
+                    }
+                }
+
+                GridRow {
+                    directionDropdownPill(direction: .left, width: colWidth)
+
+                    dynamicHeadOrb
+                        .frame(width: colWidth)
+
+                    directionDropdownPill(direction: .right, width: colWidth)
+                }
+
+                GridRow {
+                    if showCorners {
+                        directionDropdownPill(direction: .downLeft, width: colWidth)
+                    } else {
+                        Color.clear.frame(width: colWidth, height: 48)
+                    }
+
+                    directionDropdownPill(direction: .down, width: colWidth)
+
+                    if showCorners {
+                        directionDropdownPill(direction: .downRight, width: colWidth)
+                    } else {
+                        Color.clear.frame(width: colWidth, height: 48)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
         .padding(18)
         .liquidGlassCard(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private var dynamicHeadOrb: some View {
-        ZStack {
-            // Outer glass ring
-            Circle()
-                .fill(.clear)
-                .frame(width: 140, height: 140)
-                .liquidGlassCard(in: Circle())
-
-            // Dwell click progress ring (Head Mouse Mode)
-            if state.controlMode == .mouse && state.dwellClickEnabled && state.dwellProgress > 0 {
-                Circle()
-                    .trim(from: 0, to: state.dwellProgress)
-                    .stroke(Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .frame(width: 132, height: 132)
-                    .rotationEffect(.degrees(-90))
-            }
-
-            // Directional pulse glow
-            if let dir = state.lastTriggeredDirection {
-                Circle()
-                    .stroke(Color.accentColor.opacity(0.75), lineWidth: 3)
-                    .frame(width: 136, height: 136)
-                    .transition(.opacity)
-                    .id(dir.rawValue + state.lastGestureText)
-            }
-
-            // Stationary centered head that rotates in place (Spatialize Stereo style)
+        VStack(spacing: 8) {
             ZStack {
+                // Outer Liquid Glass orb
                 Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.cyan.opacity(0.22), Color.clear],
-                            center: .center,
-                            startRadius: 4,
-                            endRadius: 38
-                        )
-                    )
-                    .frame(width: 76, height: 76)
+                    .fill(.clear)
+                    .frame(width: 156, height: 156)
+                    .liquidGlassCard(in: Circle())
 
-                Image(systemName: "person.fill")
-                    .font(.system(size: 46, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.primary)
+                // Dwell click progress ring (Head Mouse Mode)
+                if state.controlMode == .mouse && state.dwellClickEnabled && state.dwellProgress > 0 {
+                    Circle()
+                        .trim(from: 0, to: state.dwellProgress)
+                        .stroke(Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .frame(width: 148, height: 148)
+                        .rotationEffect(.degrees(-90))
+                }
+
+                // Directional pulse glow
+                if let dir = state.lastTriggeredDirection {
+                    Circle()
+                        .stroke(Color.accentColor.opacity(0.75), lineWidth: 3)
+                        .frame(width: 152, height: 152)
+                        .transition(.opacity)
+                        .id(dir.rawValue + state.lastGestureText)
+                }
+
+                // True 3D SceneKit Spatial Head + AirPods
+                Head3DView(
+                    pitchDeg: state.centeredPitchDeg,
+                    yawDeg: state.centeredYawDeg,
+                    rollDeg: state.centeredRollDeg
+                )
+                .frame(width: 136, height: 136)
+                .clipShape(Circle())
+                .allowsHitTesting(false)
             }
-            .frame(width: 76, height: 76)
-            .rotation3DEffect(
-                .degrees(max(min(state.pitchDeg * 0.85, 40), -40)),
-                axis: (x: 1, y: 0, z: 0),
-                anchor: .center,
-                perspective: 0.45
-            )
-            .rotation3DEffect(
-                .degrees(max(min(-state.yawDeg * 0.85, 55), -55)),
-                axis: (x: 0, y: 1, z: 0),
-                anchor: .center,
-                perspective: 0.45
-            )
-            .rotationEffect(
-                .degrees(max(min(-state.rollDeg * 0.65, 30), -30)),
-                anchor: .center
-            )
-            .animation(.linear(duration: 0.06), value: state.pitchDeg)
-            .animation(.linear(duration: 0.06), value: state.yawDeg)
-            .animation(.linear(duration: 0.06), value: state.rollDeg)
-            .offset(y: -6)
+            .frame(width: 156, height: 156)
 
-            // Stationary angle readout at bottom of orb
-            Text(String(format: "P:%+.0f° Y:%+.0f°", state.pitchDeg, state.yawDeg))
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
+            Button {
+                state.recenterPose()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 10))
+                    Text(String(format: "P:%+.0f° Y:%+.0f° • Center", state.centeredPitchDeg, state.centeredYawDeg))
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                }
                 .foregroundStyle(.secondary)
-                .offset(y: 46)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .liquidGlassCard(in: Capsule(), interactive: true)
+            }
+            .buttonStyle(.plain)
         }
-        .frame(width: 140, height: 140)
     }
 
-    private func directionDropdownPill(direction: GestureDirection) -> some View {
+    private func directionDropdownPill(direction: GestureDirection, width: CGFloat) -> some View {
         let binding = state.bindings[direction] ?? DirectionBinding(from: .none)
         let isHighlighted = state.lastTriggeredDirection == direction
 
@@ -416,9 +483,10 @@ struct SettingsView: View {
                 setBinding(direction, spec: .none)
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Text(direction.symbol)
                     .font(.headline)
+                    .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(direction.displayName)
                         .font(.caption2)
@@ -426,14 +494,16 @@ struct SettingsView: View {
                     Text(binding.shortLabel)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
+                Spacer(minLength: 4)
                 Image(systemName: "chevron.down")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .frame(minWidth: 165, alignment: .leading)
+            .frame(width: width, height: 48, alignment: .leading)
             .liquidGlassCard(in: Capsule(), interactive: true)
             .overlay(
                 Capsule()
@@ -443,7 +513,7 @@ struct SettingsView: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .frame(width: width, height: 48)
     }
 
     private func setBinding(_ direction: GestureDirection, spec: ActionSpec) {
@@ -480,43 +550,29 @@ struct SettingsView: View {
             speedBar(label: "Up / Down Speed", rate: abs(state.pitchRate), threshold: state.thresholdRadPerSec)
             speedBar(label: "Left / Right Speed", rate: abs(state.yawRate), threshold: state.thresholdRadPerSec)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Trigger Speed Threshold")
-                    Spacer()
-                    Text(String(format: "%.1f rad/s", state.thresholdRadPerSec))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: $state.thresholdRadPerSec, in: 1.0...6.0, step: 0.1) {
-                    EmptyView()
-                } onEditingChanged: { editing in
-                    if !editing { state.applyChanges() }
-                }
-                .labelsHidden()
-            }
+            liquidSliderRow(
+                title: "Trigger Speed Threshold",
+                valueText: String(format: "%.1f rad/s", state.thresholdRadPerSec),
+                value: $state.thresholdRadPerSec,
+                range: 1.0...6.0,
+                step: 0.1
+            )
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Cooldown Between Triggers")
-                    Spacer()
-                    Text(String(format: "%.2f s", state.cooldownSeconds))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: $state.cooldownSeconds, in: 0.2...2.0, step: 0.05) {
-                    EmptyView()
-                } onEditingChanged: { editing in
-                    if !editing { state.applyChanges() }
-                }
-                .labelsHidden()
-            }
+            liquidSliderRow(
+                title: "Cooldown Between Triggers",
+                valueText: String(format: "%.2f s", state.cooldownSeconds),
+                value: $state.cooldownSeconds,
+                range: 0.2...2.0,
+                step: 0.05
+            )
 
             HStack(spacing: 20) {
                 Toggle("Invert Up / Down", isOn: $state.invertPitch)
                     .onChange(of: state.invertPitch) { _, _ in state.applyChanges() }
                 Toggle("Invert Left / Right", isOn: $state.invertYaw)
                     .onChange(of: state.invertYaw) { _, _ in state.applyChanges() }
+                Toggle("Advanced Mode (45° Corners)", isOn: $state.advancedMode)
+                    .onChange(of: state.advancedMode) { _, _ in state.applyChanges() }
             }
         }
         .padding(16)
@@ -525,10 +581,16 @@ struct SettingsView: View {
 
     private var customActionsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Custom Shortcuts, Commands & Testing")
-                .font(.headline)
+            HStack {
+                Text("Custom Shortcuts, Commands & Testing")
+                    .font(.headline)
+                Spacer()
+                Text(state.advancedMode ? "8 Directions Active" : "4 Directions Active")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
-            ForEach(GestureDirection.allCases, id: \.self) { direction in
+            ForEach(state.activeDirections, id: \.self) { direction in
                 directionRow(direction)
             }
         }
@@ -549,37 +611,21 @@ struct SettingsView: View {
                 Spacer()
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Cursor Speed")
-                    Spacer()
-                    Text(String(format: "%.0f", state.mouseSensitivity))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: $state.mouseSensitivity, in: 5.0...45.0, step: 1.0) {
-                    EmptyView()
-                } onEditingChanged: { editing in
-                    if !editing { state.applyChanges() }
-                }
-                .labelsHidden()
-            }
+            liquidSliderRow(
+                title: "Cursor Speed",
+                valueText: String(format: "%.0f", state.mouseSensitivity),
+                value: $state.mouseSensitivity,
+                range: 5.0...45.0,
+                step: 1.0
+            )
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Stillness Deadzone")
-                    Spacer()
-                    Text(String(format: "%.2f rad/s", state.mouseDeadzone))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: $state.mouseDeadzone, in: 0.05...0.50, step: 0.01) {
-                    EmptyView()
-                } onEditingChanged: { editing in
-                    if !editing { state.applyChanges() }
-                }
-                .labelsHidden()
-            }
+            liquidSliderRow(
+                title: "Stillness Deadzone",
+                valueText: String(format: "%.2f rad/s", state.mouseDeadzone),
+                value: $state.mouseDeadzone,
+                range: 0.05...0.50,
+                step: 0.01
+            )
 
             Divider()
 
@@ -590,21 +636,13 @@ struct SettingsView: View {
                 .onChange(of: state.dwellClickEnabled) { _, _ in state.applyChanges() }
 
             if state.dwellClickEnabled {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Dwell Click Delay")
-                        Spacer()
-                        Text(String(format: "%.2f s", state.dwellSeconds))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: $state.dwellSeconds, in: 0.35...2.0, step: 0.05) {
-                        EmptyView()
-                    } onEditingChanged: { editing in
-                        if !editing { state.applyChanges() }
-                    }
-                    .labelsHidden()
-                }
+                liquidSliderRow(
+                    title: "Dwell Click Delay",
+                    valueText: String(format: "%.2f s", state.dwellSeconds),
+                    value: $state.dwellSeconds,
+                    range: 0.35...2.0,
+                    step: 0.05
+                )
             }
         }
         .padding(16)
@@ -623,7 +661,7 @@ struct SettingsView: View {
         return HStack(spacing: 10) {
             Text("\(direction.symbol) \(direction.displayName)")
                 .font(.subheadline.weight(.semibold))
-                .frame(width: 68, alignment: .leading)
+                .frame(width: 96, alignment: .leading)
 
             Picker("", selection: binding.kind) {
                 ForEach(ActionKind.allCases) { kind in
@@ -701,6 +739,39 @@ struct SettingsView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .liquidGlassCard(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func liquidSliderRow(
+        title: String,
+        valueText: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double
+    ) -> some View {
+        let snapped = Binding<Double>(
+            get: { value.wrappedValue },
+            set: { raw in
+                let rounded = (raw / step).rounded() * step
+                value.wrappedValue = min(max(rounded, range.lowerBound), range.upperBound)
+            }
+        )
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(valueText)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: snapped, in: range) {
+                EmptyView()
+            } onEditingChanged: { editing in
+                if !editing { state.applyChanges() }
+            }
+            .labelsHidden()
+            .controlSize(.large)
+        }
     }
 
     private func speedBar(label: String, rate: Double, threshold: Double) -> some View {

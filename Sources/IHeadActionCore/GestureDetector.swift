@@ -41,7 +41,7 @@ public final class GestureDetector: @unchecked Sendable {
 
         let absPitch = abs(pitchRate)
         let absYaw = abs(yawRate)
-        let peakRate = max(absPitch, absYaw)
+        let peakRate = config.advancedMode ? hypot(absPitch, absYaw) : max(absPitch, absYaw)
 
         // Require angular velocity to settle below re-arm threshold before allowing another trigger.
         // This prevents the return-to-center motion from firing the opposite direction.
@@ -63,12 +63,16 @@ public final class GestureDetector: @unchecked Sendable {
         }
 
         let detected: GestureDirection?
-        if absPitch >= config.thresholdRadPerSec && absPitch >= absYaw * config.axisDominanceRatio {
-            detected = pitchRate > 0 ? .up : .down
-        } else if absYaw >= config.thresholdRadPerSec && absYaw >= absPitch * config.axisDominanceRatio {
-            detected = yawRate > 0 ? .left : .right
+        if config.advancedMode {
+            detected = detectEightWay(pitchRate: pitchRate, yawRate: yawRate, threshold: config.thresholdRadPerSec)
         } else {
-            detected = nil
+            if absPitch >= config.thresholdRadPerSec && absPitch >= absYaw * config.axisDominanceRatio {
+                detected = pitchRate > 0 ? .up : .down
+            } else if absYaw >= config.thresholdRadPerSec && absYaw >= absPitch * config.axisDominanceRatio {
+                detected = yawRate > 0 ? .left : .right
+            } else {
+                detected = nil
+            }
         }
 
         guard let direction = detected else {
@@ -93,5 +97,33 @@ public final class GestureDetector: @unchecked Sendable {
         }
 
         return nil
+    }
+
+    private func detectEightWay(pitchRate: Double, yawRate: Double, threshold: Double) -> GestureDirection? {
+        // Right-hand coordinate mapping: +vx = Right (-yawRate), +vy = Up (+pitchRate)
+        let vx = -yawRate
+        let vy = pitchRate
+        let speed = hypot(vx, vy)
+        guard speed >= threshold else { return nil }
+
+        let deg = atan2(vy, vx) * 180.0 / .pi
+        switch deg {
+        case -22.5..<22.5:
+            return .right
+        case 22.5..<67.5:
+            return .upRight
+        case 67.5..<112.5:
+            return .up
+        case 112.5..<157.5:
+            return .upLeft
+        case -157.5 ..< -112.5:
+            return .downLeft
+        case -112.5 ..< -67.5:
+            return .down
+        case -67.5 ..< -22.5:
+            return .downRight
+        default:
+            return .left
+        }
     }
 }

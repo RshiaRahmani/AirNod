@@ -1,28 +1,52 @@
 import Foundation
 
 public enum GestureDirection: String, CaseIterable, Codable, Sendable, CustomStringConvertible {
-    case up
-    case down
-    case left
-    case right
+    case up = "up"
+    case upRight = "up-right"
+    case right = "right"
+    case downRight = "down-right"
+    case down = "down"
+    case downLeft = "down-left"
+    case left = "left"
+    case upLeft = "up-left"
+
+    public static let cardinalDirections: [GestureDirection] = [.up, .down, .left, .right]
+    public static let diagonalDirections: [GestureDirection] = [.upLeft, .upRight, .downLeft, .downRight]
+
+    public var isDiagonal: Bool {
+        switch self {
+        case .upRight, .downRight, .downLeft, .upLeft:
+            return true
+        case .up, .down, .left, .right:
+            return false
+        }
+    }
 
     public var description: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .up: return "Up"
-        case .down: return "Down"
-        case .left: return "Left"
+        case .upRight: return "Up-Right"
         case .right: return "Right"
+        case .downRight: return "Down-Right"
+        case .down: return "Down"
+        case .downLeft: return "Down-Left"
+        case .left: return "Left"
+        case .upLeft: return "Up-Left"
         }
     }
 
     public var symbol: String {
         switch self {
         case .up: return "↑"
-        case .down: return "↓"
-        case .left: return "←"
+        case .upRight: return "↗"
         case .right: return "→"
+        case .downRight: return "↘"
+        case .down: return "↓"
+        case .downLeft: return "↙"
+        case .left: return "←"
+        case .upLeft: return "↖"
         }
     }
 }
@@ -177,7 +201,7 @@ public struct GestureDetectorConfig: Codable, Sendable, Equatable {
     public var thresholdRadPerSec: Double
     /// Minimum time (seconds) between consecutive gesture triggers.
     public var cooldownSeconds: Double
-    /// Primary axis angular velocity must exceed secondary axis by this factor.
+    /// Primary axis angular velocity must exceed secondary axis by this factor (4-way mode).
     public var axisDominanceRatio: Double
     /// Number of consecutive samples above threshold before triggering.
     public var minSustainSamples: Int
@@ -185,6 +209,8 @@ public struct GestureDetectorConfig: Codable, Sendable, Equatable {
     public var invertPitch: Bool
     /// Invert yaw axis (left/right).
     public var invertYaw: Bool
+    /// Enable 8-way detection with 45-degree diagonal corner actions.
+    public var advancedMode: Bool
 
     public init(
         thresholdRadPerSec: Double = 2.6,
@@ -192,7 +218,8 @@ public struct GestureDetectorConfig: Codable, Sendable, Equatable {
         axisDominanceRatio: Double = 1.4,
         minSustainSamples: Int = 2,
         invertPitch: Bool = false,
-        invertYaw: Bool = false
+        invertYaw: Bool = false,
+        advancedMode: Bool = false
     ) {
         self.thresholdRadPerSec = thresholdRadPerSec
         self.cooldownSeconds = cooldownSeconds
@@ -200,6 +227,22 @@ public struct GestureDetectorConfig: Codable, Sendable, Equatable {
         self.minSustainSamples = max(1, minSustainSamples)
         self.invertPitch = invertPitch
         self.invertYaw = invertYaw
+        self.advancedMode = advancedMode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case thresholdRadPerSec, cooldownSeconds, axisDominanceRatio, minSustainSamples, invertPitch, invertYaw, advancedMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.thresholdRadPerSec = try container.decodeIfPresent(Double.self, forKey: .thresholdRadPerSec) ?? 2.6
+        self.cooldownSeconds = try container.decodeIfPresent(Double.self, forKey: .cooldownSeconds) ?? 0.75
+        self.axisDominanceRatio = try container.decodeIfPresent(Double.self, forKey: .axisDominanceRatio) ?? 1.4
+        self.minSustainSamples = max(1, try container.decodeIfPresent(Int.self, forKey: .minSustainSamples) ?? 2)
+        self.invertPitch = try container.decodeIfPresent(Bool.self, forKey: .invertPitch) ?? false
+        self.invertYaw = try container.decodeIfPresent(Bool.self, forKey: .invertYaw) ?? false
+        self.advancedMode = try container.decodeIfPresent(Bool.self, forKey: .advancedMode) ?? false
     }
 }
 
@@ -290,7 +333,8 @@ public enum ConfigError: Error, LocalizedError {
             let valid = SystemCommand.allCases.map(\.rawValue).joined(separator: ", ")
             return "Unknown system command '\(cmd)'. Valid commands: \(valid)."
         case .invalidDirection(let dir):
-            return "Invalid direction '\(dir)'. Expected one of: up, down, left, right."
+            let valid = GestureDirection.allCases.map(\.rawValue).joined(separator: ", ")
+            return "Invalid direction '\(dir)'. Expected one of: \(valid)."
         }
     }
 }

@@ -232,6 +232,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.appState.yawDeg = sample.yaw * radToDeg
                 self.appState.pitchRate = sample.rotationX
                 self.appState.yawRate = sample.rotationZ
+                if !self.appState.hasAutoCentered {
+                    self.appState.recenterPose()
+                }
             }
         }
 
@@ -242,6 +245,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             Task { @MainActor in
                 self?.appState.isAirPodsConnected = connected
+                if !connected {
+                    self?.appState.hasAutoCentered = false
+                }
                 self?.refreshUI()
             }
         }
@@ -297,7 +303,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rebuildMappingsMenu() {
         mappingsMenu.removeAllItems()
-        for dir in GestureDirection.allCases {
+        let dirs = config.detector.advancedMode ? GestureDirection.allCases : GestureDirection.cardinalDirections
+        for dir in dirs {
             let act = config.action(for: dir).serialized
             let item = NSMenuItem(title: "\(dir.symbol) \(dir.displayName): \(act)", action: nil, keyEquivalent: "")
             item.isEnabled = false
@@ -353,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let hosting = NSHostingController(rootView: SettingsView(state: appState))
             let window = NSWindow(contentViewController: hosting)
             window.title = "iHeadAction"
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.backgroundColor = NSColor(white: 0.10, alpha: 1.0)
             window.titlebarAppearsTransparent = true
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.setContentSize(NSSize(width: 760, height: 740))

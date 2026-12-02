@@ -41,8 +41,47 @@ final class GestureDetectorTests: XCTestCase {
         XCTAssertEqual(detector.process(sample(2.12, rz: -3.3)), .right)
     }
 
+    func testDetectsEightWay45DegreeCornersInAdvancedMode() {
+        let config = GestureDetectorConfig(
+            thresholdRadPerSec: 2.5,
+            cooldownSeconds: 0.5,
+            minSustainSamples: 2,
+            advancedMode: true
+        )
+        let detector = GestureDetector(config: config)
+
+        func sample(_ t: TimeInterval, rx: Double = 0, rz: Double = 0) -> HeadMotionSample {
+            HeadMotionSample(timestamp: t, pitch: 0, roll: 0, yaw: 0, rotationX: rx, rotationY: 0, rotationZ: rz)
+        }
+
+        // Up-Right: rx > 0, rz < 0 (45 deg)
+        XCTAssertNil(detector.process(sample(0.00, rx: 2.1, rz: -2.1)))
+        XCTAssertEqual(detector.process(sample(0.02, rx: 2.2, rz: -2.2)), .upRight)
+
+        // Rearm and test Up-Left: rx > 0, rz > 0
+        XCTAssertNil(detector.process(sample(0.60, rx: 0, rz: 0)))
+        XCTAssertNil(detector.process(sample(0.70, rx: 2.1, rz: 2.1)))
+        XCTAssertEqual(detector.process(sample(0.72, rx: 2.2, rz: 2.2)), .upLeft)
+
+        // Rearm and test Down-Left: rx < 0, rz > 0
+        XCTAssertNil(detector.process(sample(1.30, rx: 0, rz: 0)))
+        XCTAssertNil(detector.process(sample(1.40, rx: -2.1, rz: 2.1)))
+        XCTAssertEqual(detector.process(sample(1.42, rx: -2.2, rz: 2.2)), .downLeft)
+
+        // Rearm and test Down-Right: rx < 0, rz < 0
+        XCTAssertNil(detector.process(sample(2.00, rx: 0, rz: 0)))
+        XCTAssertNil(detector.process(sample(2.10, rx: -2.1, rz: -2.1)))
+        XCTAssertEqual(detector.process(sample(2.12, rx: -2.2, rz: -2.2)), .downRight)
+
+        // Cardinal direction still works in Advanced Mode
+        XCTAssertNil(detector.process(sample(2.70, rx: 0, rz: 0)))
+        XCTAssertNil(detector.process(sample(2.80, rx: 3.0, rz: 0)))
+        XCTAssertEqual(detector.process(sample(2.82, rx: 3.1, rz: 0)), .up)
+    }
+
     func testActionSpecParsingAndSerialization() throws {
         XCTAssertEqual(try ActionSpec.parse("media:play-pause"), .media(.playPause))
+        XCTAssertEqual(try ActionSpec.parse("system:next-space"), .system(.nextSpace))
         XCTAssertEqual(try ActionSpec.parse("key:cmd+shift+space"), .key("cmd+shift+space"))
         XCTAssertEqual(try ActionSpec.parse("shell:open -a Safari"), .shell("open -a Safari"))
         XCTAssertEqual(try ActionSpec.parse("shortcut:Toggle Focus"), .shortcut("Toggle Focus"))
@@ -50,6 +89,7 @@ final class GestureDetectorTests: XCTestCase {
 
         XCTAssertThrowsError(try ActionSpec.parse("invalid"))
         XCTAssertThrowsError(try ActionSpec.parse("media:unknown-cmd"))
+        XCTAssertThrowsError(try ActionSpec.parse("system:unknown-cmd"))
     }
 
     func testKeyComboParsing() throws {
