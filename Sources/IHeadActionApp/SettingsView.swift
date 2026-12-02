@@ -1067,6 +1067,7 @@ struct SettingsView: View {
                     state.applyChanges()
                 }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .sectionCard(cornerRadius: 18)
     }
@@ -1098,6 +1099,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .sectionCard(cornerRadius: 18)
     }
@@ -1132,8 +1134,7 @@ struct SettingsView: View {
                     .frame(maxWidth: 420)
             }
             .frame(maxWidth: .infinity)
-            .padding(22)
-            .sectionCard(cornerRadius: 20)
+            .padding(.vertical, 10)
 
             VStack(alignment: .leading, spacing: 12) {
                 Text("Creator & Repository")
@@ -1157,6 +1158,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .sectionCard(cornerRadius: 18)
 
@@ -1187,6 +1189,7 @@ struct SettingsView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .sectionCard(cornerRadius: 18)
         }
@@ -1220,9 +1223,8 @@ struct SettingsView: View {
             }
             .buttonStyle(.borderedProminent)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .sectionCard(cornerRadius: 14)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 
     private func liquidSliderRow(
