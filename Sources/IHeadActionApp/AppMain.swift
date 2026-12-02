@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
 import IHeadActionCore
+import ServiceManagement
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var axPollTimer: Timer?
@@ -33,12 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        NSApp.setActivationPolicy(.accessory)
-
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         setupMenu()
         setupAppStateCallbacks()
         reloadConfig()
+        applyActivationPolicy(showInDock: config.preferences.showInDock)
         configureTrackerCallbacks()
         startTrackingIfPossible()
         refreshUI()
@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             print("iHeadAction monitor started (threshold: \(config.detector.thresholdRadPerSec) rad/s)")
             print("[Diag] bundle=\(Bundle.main.bundlePath) ax=\(perms.ax) postEvent=\(perms.postEvent) motionAuth=\(motion.authorizationDescription) mouseEnabled=\(config.mouse.enabled)")
             fflush(stdout)
-        } else {
+        } else if config.preferences.openWindowOnLaunch {
             openSettingsWindow()
         }
 
@@ -68,14 +68,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tracker.stop()
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            openSettingsWindow()
+        }
+        return true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if !config.preferences.keepRunningWhenClosed {
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func applyActivationPolicy(showInDock: Bool) {
+        let target: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
+        if NSApp.activationPolicy() != target {
+            NSApp.setActivationPolicy(target)
+            if showInDock {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+
     private func setupAppStateCallbacks() {
         appState.onApplyConfig = { [weak self] updated in
             guard let self else { return }
+            let dockChanged = self.config.preferences.showInDock != updated.preferences.showInDock
             self.config = updated
             self.tracker.detector.config = updated.detector
             self.mouseController.config = updated.mouse
             if !updated.mouse.enabled {
                 self.mouseController.reset()
+            }
+            if dockChanged {
+                self.applyActivationPolicy(showInDock: updated.preferences.showInDock)
             }
             do {
                 try ConfigStore.save(updated)
@@ -85,6 +112,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.rebuildMappingsMenu()
             self.refreshUI()
+        }
+
+        appState.onSetLaunchAtLogin = { [weak self] enabled in
+            guard let self else { return }
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                    self.appState.statusBanner = "Enabled Open at Login"
+                } else {
+                    try SMAppService.mainApp.unregister()
+                    self.appState.statusBanner = "Disabled Open at Login"
+                }
+            } catch {
+                self.appState.statusBanner = "Login item error: \(error.localizedDescription)"
+            }
+            self.appState.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+
+        appState.onInstallCLI = { [weak self] in
+            self?.installCLI()
+        }
+
+        appState.onOpenConfigFile = { [weak self] in
+            self?.openConfigFile()
         }
 
         appState.onToggleTracking = { [weak self] in
@@ -203,8 +254,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let mouseCtrl = mouseController
         mouseCtrl.onClick = { [weak self] label in
             Task { @MainActor in
-                self?.appState.lastGestureText = label
-                self?.refreshUI()
+                guard let self else { return }
+                self.appState.lastGestureText = label
+                if self.config.preferences.soundFeedback {
+                    NSSound(named: "Tink")?.play()
+                }
+                self.refreshUI()
             }
         }
         mouseCtrl.onDwellProgress = { [weak self] progress in
@@ -278,6 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.appState.lastTriggeredDirection = direction
                 do {
                     try ActionExecutor.execute(action)
+                    if self.config.preferences.soundFeedback && action != .none {
+                        NSSound(named: "Tink")?.play()
+                    }
                     self.lastErrorText = nil
                 } catch {
                     self.lastErrorText = error.localizedDescription
@@ -294,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tracker.detector.config = config.detector
             mouseController.config = config.mouse
             appState.load(from: config)
+            appState.launchAtLogin = (SMAppService.mainApp.status == .enabled)
             lastErrorText = nil
         } catch {
             lastErrorText = error.localizedDescription
@@ -367,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.setContentSize(NSSize(width: 760, height: 740))
             window.center()
             window.isReleasedWhenClosed = false
+            window.delegate = self
             settingsWindow = window
         }
 
@@ -403,6 +463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func reloadConfigAction() {
         reloadConfig()
+        applyActivationPolicy(showInDock: config.preferences.showInDock)
         refreshUI()
     }
 

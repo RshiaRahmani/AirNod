@@ -31,6 +31,12 @@ cp "$CLI_BIN" "$APP_DIR/Contents/MacOS/ihead-action"
 cp "$ROOT_DIR/Resources/App-Info.plist" "$APP_DIR/Contents/Info.plist"
 chmod +x "$APP_DIR/Contents/MacOS/IHeadActionApp" "$APP_DIR/Contents/MacOS/ihead-action"
 
+ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
+rm -rf "$ICONSET_DIR"
+swift "$ROOT_DIR/scripts/generate-icon.swift" "$ICONSET_DIR"
+iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET_DIR"
+
 SIGN_IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/{print $2; exit}')"
 if [[ -n "$SIGN_IDENTITY" ]]; then
   echo "==> Signing $APP_NAME with $SIGN_IDENTITY..."

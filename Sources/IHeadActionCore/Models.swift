@@ -274,23 +274,57 @@ public struct HeadMouseConfig: Codable, Sendable, Equatable {
     }
 }
 
+public struct AppPreferences: Codable, Sendable, Equatable {
+    public var showInDock: Bool
+    public var openWindowOnLaunch: Bool
+    public var keepRunningWhenClosed: Bool
+    public var soundFeedback: Bool
+
+    public init(
+        showInDock: Bool = false,
+        openWindowOnLaunch: Bool = true,
+        keepRunningWhenClosed: Bool = true,
+        soundFeedback: Bool = false
+    ) {
+        self.showInDock = showInDock
+        self.openWindowOnLaunch = openWindowOnLaunch
+        self.keepRunningWhenClosed = keepRunningWhenClosed
+        self.soundFeedback = soundFeedback
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case showInDock, openWindowOnLaunch, keepRunningWhenClosed, soundFeedback
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.showInDock = try container.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
+        self.openWindowOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
+        self.keepRunningWhenClosed = try container.decodeIfPresent(Bool.self, forKey: .keepRunningWhenClosed) ?? true
+        self.soundFeedback = try container.decodeIfPresent(Bool.self, forKey: .soundFeedback) ?? false
+    }
+}
+
 public struct AppConfig: Codable, Sendable, Equatable {
     public var detector: GestureDetectorConfig
     public var actions: [String: ActionSpec]
     public var mouse: HeadMouseConfig
+    public var preferences: AppPreferences
 
     public init(
         detector: GestureDetectorConfig = GestureDetectorConfig(),
         actions: [String: ActionSpec] = AppConfig.defaultActions,
-        mouse: HeadMouseConfig = HeadMouseConfig()
+        mouse: HeadMouseConfig = HeadMouseConfig(),
+        preferences: AppPreferences = AppPreferences()
     ) {
         self.detector = detector
         self.actions = actions
         self.mouse = mouse
+        self.preferences = preferences
     }
 
     enum CodingKeys: String, CodingKey {
-        case detector, actions, mouse
+        case detector, actions, mouse, preferences
     }
 
     public init(from decoder: Decoder) throws {
@@ -298,6 +332,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
         self.detector = try container.decodeIfPresent(GestureDetectorConfig.self, forKey: .detector) ?? GestureDetectorConfig()
         self.actions = try container.decodeIfPresent([String: ActionSpec].self, forKey: .actions) ?? AppConfig.defaultActions
         self.mouse = try container.decodeIfPresent(HeadMouseConfig.self, forKey: .mouse) ?? HeadMouseConfig()
+        self.preferences = try container.decodeIfPresent(AppPreferences.self, forKey: .preferences) ?? AppPreferences()
     }
 
     public static let defaultActions: [String: ActionSpec] = [

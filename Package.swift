@@ -48,7 +48,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
-                .linkedFramework("SceneKit")
+                .linkedFramework("ServiceManagement")
             ]
         ),
         .testTarget(

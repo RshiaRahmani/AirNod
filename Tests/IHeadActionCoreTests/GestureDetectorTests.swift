@@ -100,4 +100,28 @@ final class GestureDetectorTests: XCTestCase {
 
         XCTAssertThrowsError(try ActionExecutor.parseKeyCombo("cmd+notakey"))
     }
+
+    func testAppConfigPreferencesRoundTripAndDefaults() throws {
+        let legacyJSON = """
+        {
+          "actions": { "up": "media:volume-up" },
+          "detector": { "thresholdRadPerSec": 2.4 }
+        }
+        """.data(using: .utf8)!
+
+        let decodedLegacy = try JSONDecoder().decode(AppConfig.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy.preferences, AppPreferences())
+        XCTAssertFalse(decodedLegacy.detector.advancedMode)
+
+        var custom = AppConfig()
+        custom.preferences = AppPreferences(
+            showInDock: true,
+            openWindowOnLaunch: false,
+            keepRunningWhenClosed: false,
+            soundFeedback: true
+        )
+        let data = try JSONEncoder().encode(custom)
+        let roundTripped = try JSONDecoder().decode(AppConfig.self, from: data)
+        XCTAssertEqual(roundTripped.preferences, custom.preferences)
+    }
 }

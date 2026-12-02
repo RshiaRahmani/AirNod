@@ -101,6 +101,13 @@ extension View {
                 .overlay(shape.stroke(.white.opacity(0.18), lineWidth: 1))
         }
     }
+
+    func sectionCard(cornerRadius: CGFloat = 18) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return self
+            .background(shape.fill(Color(white: 0.165)))
+            .overlay(shape.stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
 }
 
 @MainActor
@@ -165,6 +172,13 @@ final class AppState: ObservableObject {
     @Published var dwellSeconds: Double = 0.85
     @Published var tiltClickEnabled: Bool = true
 
+    // App & Startup Preferences
+    @Published var showInDock: Bool = false
+    @Published var launchAtLogin: Bool = false
+    @Published var openWindowOnLaunch: Bool = true
+    @Published var keepRunningWhenClosed: Bool = true
+    @Published var soundFeedback: Bool = false
+
     @Published var bindings: [GestureDirection: DirectionBinding] = [
         .up: DirectionBinding(from: .system(.missionControl)),
         .upRight: DirectionBinding(from: .none),
@@ -183,6 +197,9 @@ final class AppState: ObservableObject {
     var onApplyConfig: ((AppConfig) -> Void)?
     var onToggleTracking: (() -> Void)?
     var onTestDirection: ((GestureDirection) -> Void)?
+    var onSetLaunchAtLogin: ((Bool) -> Void)?
+    var onInstallCLI: (() -> Void)?
+    var onOpenConfigFile: (() -> Void)?
 
     func load(from config: AppConfig) {
         thresholdRadPerSec = config.detector.thresholdRadPerSec
@@ -197,6 +214,11 @@ final class AppState: ObservableObject {
         dwellClickEnabled = config.mouse.dwellClickEnabled
         dwellSeconds = config.mouse.dwellSeconds
         tiltClickEnabled = config.mouse.tiltClickEnabled
+
+        showInDock = config.preferences.showInDock
+        openWindowOnLaunch = config.preferences.openWindowOnLaunch
+        keepRunningWhenClosed = config.preferences.keepRunningWhenClosed
+        soundFeedback = config.preferences.soundFeedback
 
         for dir in GestureDirection.allCases {
             bindings[dir] = DirectionBinding(from: config.action(for: dir))
@@ -223,7 +245,13 @@ final class AppState: ObservableObject {
             dwellSeconds: dwellSeconds,
             tiltClickEnabled: tiltClickEnabled
         )
-        return AppConfig(detector: detector, actions: actions, mouse: mouse)
+        let prefs = AppPreferences(
+            showInDock: showInDock,
+            openWindowOnLaunch: openWindowOnLaunch,
+            keepRunningWhenClosed: keepRunningWhenClosed,
+            soundFeedback: soundFeedback
+        )
+        return AppConfig(detector: detector, actions: actions, mouse: mouse, preferences: prefs)
     }
 
     func applyChanges() {
@@ -245,15 +273,8 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color(white: 0.13),
-                    Color(white: 0.09)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            Color(white: 0.095)
+                .ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -268,6 +289,7 @@ struct SettingsView: View {
                     } else {
                         headMouseCard
                     }
+                    appPreferencesCard
                     footerBar
                 }
                 .padding(20)
@@ -322,7 +344,7 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .sectionCard(cornerRadius: 16)
     }
 
     /// Spatialize-Stereo-style dynamic 3D head icon in the exact center with aligned 0°/45°/90°/180° dropdown pills.
@@ -392,17 +414,26 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .padding(18)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .sectionCard(cornerRadius: 22)
     }
 
     private var dynamicHeadOrb: some View {
-        VStack(spacing: 8) {
+        let pitchClamped = max(min(state.centeredPitchDeg * 0.85, 40), -40)
+        let yawClamped = max(min(state.centeredYawDeg * 0.85, 50), -50)
+        let rollClamped = max(min(state.centeredRollDeg * 0.65, 30), -30)
+        let yawRad = yawClamped * .pi / 180.0
+        let pitchRad = pitchClamped * .pi / 180.0
+
+        return VStack(spacing: 8) {
             ZStack {
-                // Outer Liquid Glass orb
+                // Dark neutral inner orb
                 Circle()
-                    .fill(.clear)
+                    .fill(Color(white: 0.115))
                     .frame(width: 156, height: 156)
-                    .liquidGlassCard(in: Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                    )
 
                 // Dwell click progress ring (Head Mouse Mode)
                 if state.controlMode == .mouse && state.dwellClickEnabled && state.dwellProgress > 0 {
@@ -416,21 +447,56 @@ struct SettingsView: View {
                 // Directional pulse glow
                 if let dir = state.lastTriggeredDirection {
                     Circle()
-                        .stroke(Color.accentColor.opacity(0.75), lineWidth: 3)
+                        .stroke(Color.accentColor.opacity(0.85), lineWidth: 3)
                         .frame(width: 152, height: 152)
                         .transition(.opacity)
                         .id(dir.rawValue + state.lastGestureText)
                 }
 
-                // True 3D SceneKit Spatial Head + AirPods
-                Head3DView(
-                    pitchDeg: state.centeredPitchDeg,
-                    yawDeg: state.centeredYawDeg,
-                    rollDeg: state.centeredRollDeg
+                // Subtle live directional pointer dot inside the orb rim
+                Circle()
+                    .fill(Color.cyan.opacity(0.85))
+                    .frame(width: 6, height: 6)
+                    .shadow(color: .cyan.opacity(0.6), radius: 4)
+                    .offset(
+                        x: -sin(yawRad) * 60,
+                        y: -sin(pitchRad) * 60
+                    )
+
+                // Apple head icon extruded in 3D (without surrounding waves)
+                ZStack {
+                    ForEach(0..<7, id: \.self) { layer in
+                        let depth = Double(6 - layer)
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 68, weight: .medium))
+                            .foregroundStyle(
+                                layer == 6
+                                    ? AnyShapeStyle(Color.white)
+                                    : AnyShapeStyle(Color(white: 0.25 + Double(layer) * 0.08))
+                            )
+                            .offset(
+                                x: sin(yawRad) * depth * 1.1,
+                                y: sin(pitchRad) * depth * 1.1
+                            )
+                    }
+                }
+                .frame(width: 108, height: 108)
+                .rotation3DEffect(
+                    .degrees(pitchClamped),
+                    axis: (x: 1, y: 0, z: 0),
+                    anchor: .center,
+                    perspective: 0.5
                 )
-                .frame(width: 136, height: 136)
-                .clipShape(Circle())
-                .allowsHitTesting(false)
+                .rotation3DEffect(
+                    .degrees(-yawClamped),
+                    axis: (x: 0, y: 1, z: 0),
+                    anchor: .center,
+                    perspective: 0.5
+                )
+                .rotationEffect(.degrees(-rollClamped), anchor: .center)
+                .animation(.linear(duration: 0.06), value: state.pitchDeg)
+                .animation(.linear(duration: 0.06), value: state.yawDeg)
+                .animation(.linear(duration: 0.06), value: state.rollDeg)
             }
             .frame(width: 156, height: 156)
 
@@ -539,7 +605,7 @@ struct SettingsView: View {
             .controlSize(.small)
         }
         .padding(12)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .sectionCard(cornerRadius: 14)
     }
 
     private var gestureSpeedCard: some View {
@@ -576,7 +642,7 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .sectionCard(cornerRadius: 18)
     }
 
     private var customActionsCard: some View {
@@ -595,7 +661,7 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .sectionCard(cornerRadius: 18)
     }
 
     private var headMouseCard: some View {
@@ -646,7 +712,7 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .sectionCard(cornerRadius: 18)
     }
 
     private func directionRow(_ direction: GestureDirection) -> some View {
@@ -719,6 +785,73 @@ struct SettingsView: View {
         }
     }
 
+    private var appPreferencesCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("App & Startup")
+                .font(.headline)
+
+            HStack {
+                Text("App Visibility")
+                Spacer()
+                Picker("App Visibility", selection: $state.showInDock) {
+                    Text("Menu Bar Only").tag(false)
+                    Text("Dock & Menu Bar").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+                .onChange(of: state.showInDock) { _, _ in
+                    state.applyChanges()
+                }
+            }
+
+            Divider()
+
+            Toggle(
+                "Open at Login (Start automatically on Mac startup)",
+                isOn: Binding(
+                    get: { state.launchAtLogin },
+                    set: { state.onSetLaunchAtLogin?($0) }
+                )
+            )
+
+            Toggle("Open Settings Window on Launch", isOn: $state.openWindowOnLaunch)
+                .onChange(of: state.openWindowOnLaunch) { _, _ in
+                    state.applyChanges()
+                }
+
+            Toggle("Keep Running in Background When Window Closed", isOn: $state.keepRunningWhenClosed)
+                .onChange(of: state.keepRunningWhenClosed) { _, _ in
+                    state.applyChanges()
+                }
+
+            Toggle("Play Sound Feedback on Trigger", isOn: $state.soundFeedback)
+                .onChange(of: state.soundFeedback) { _, _ in
+                    state.applyChanges()
+                }
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Button("Install CLI (~/.local/bin)") {
+                    state.onInstallCLI?()
+                }
+                Button("Open Config JSON") {
+                    state.onOpenConfigFile?()
+                }
+                Spacer()
+                Button("Accessibility Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(16)
+        .sectionCard(cornerRadius: 18)
+    }
+
     private var footerBar: some View {
         HStack {
             if let banner = state.statusBanner {
@@ -738,7 +871,7 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .liquidGlassCard(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .sectionCard(cornerRadius: 14)
     }
 
     private func liquidSliderRow(
