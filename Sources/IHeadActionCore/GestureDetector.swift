@@ -36,8 +36,10 @@ public final class GestureDetector: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        let pitchRate = config.invertPitch ? -sample.rotationX : sample.rotationX
-        let yawRate = config.invertYaw ? -sample.rotationZ : sample.rotationZ
+        let rawPitch = sample.worldPitchRate
+        let rawYaw = sample.worldYawRate
+        let pitchRate = config.invertPitch ? -rawPitch : rawPitch
+        let yawRate = config.invertYaw ? -rawYaw : rawYaw
 
         let absPitch = abs(pitchRate)
         let absYaw = abs(yawRate)
@@ -108,19 +110,19 @@ public final class GestureDetector: @unchecked Sendable {
 
         let deg = atan2(vy, vx) * 180.0 / .pi
         switch deg {
-        case -22.5..<22.5:
+        case -30.0..<30.0:
             return .right
-        case 22.5..<67.5:
+        case 30.0..<60.0:
             return .upRight
-        case 67.5..<112.5:
+        case 60.0..<120.0:
             return .up
-        case 112.5..<157.5:
+        case 120.0..<150.0:
             return .upLeft
-        case -157.5 ..< -112.5:
+        case -150.0 ..< -120.0:
             return .downLeft
-        case -112.5 ..< -67.5:
+        case -120.0 ..< -60.0:
             return .down
-        case -67.5 ..< -22.5:
+        case -60.0 ..< -30.0:
             return .downRight
         default:
             return .left

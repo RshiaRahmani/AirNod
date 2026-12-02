@@ -77,6 +77,34 @@ final class GestureDetectorTests: XCTestCase {
         XCTAssertNil(detector.process(sample(2.70, rx: 0, rz: 0)))
         XCTAssertNil(detector.process(sample(2.80, rx: 3.0, rz: 0)))
         XCTAssertEqual(detector.process(sample(2.82, rx: 3.1, rz: 0)), .up)
+
+        // Slight vertical bleed (~24 deg) on a rightward flick stays .right (not .upRight)
+        XCTAssertNil(detector.process(sample(3.40, rx: 0, rz: 0)))
+        XCTAssertNil(detector.process(sample(3.50, rx: 1.1, rz: -2.5)))
+        XCTAssertEqual(detector.process(sample(3.52, rx: 1.1, rz: -2.5)), .right)
+
+        // Pure horizontal right turn while AirPods sit tilted 25 deg cancels pitch bleed via gravity
+        let tiltAngle = 25.0 * .pi / 180.0
+        let gx = sin(tiltAngle)
+        let gz = -cos(tiltAngle)
+        let omegaRight = 3.0 // rotation around +gravity (right turn)
+        let tiltedRightSample = { (t: TimeInterval) in
+            HeadMotionSample(
+                timestamp: t,
+                pitch: 0,
+                roll: 0,
+                yaw: 0,
+                rotationX: omegaRight * gx,
+                rotationY: 0,
+                rotationZ: omegaRight * gz,
+                gravityX: gx,
+                gravityY: 0,
+                gravityZ: gz
+            )
+        }
+        XCTAssertNil(detector.process(sample(4.10, rx: 0, rz: 0)))
+        XCTAssertNil(detector.process(tiltedRightSample(4.20)))
+        XCTAssertEqual(detector.process(tiltedRightSample(4.22)), .right)
     }
 
     func testActionSpecParsingAndSerialization() throws {

@@ -4,11 +4,27 @@ import IHeadActionCore
 import ServiceManagement
 import SwiftUI
 
+private final class WindowOpenFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = false
+    func set(_ value: Bool) {
+        lock.lock()
+        open = value
+        lock.unlock()
+    }
+    func get() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return open
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
     private var settingsWindow: NSWindow?
+    private let windowOpenFlag = WindowOpenFlag()
     private var axPollTimer: Timer?
     private let tracker = HeadMotionTracker()
     private let mouseController = HeadMouseController()
@@ -76,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        settingsWindow = nil
+        windowOpenFlag.set(false)
         if !config.preferences.keepRunningWhenClosed {
             NSApp.terminate(nil)
         }
@@ -282,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         let throttle = SampleThrottle()
+        let windowFlag = windowOpenFlag
         let radToDeg = 180.0 / .pi
         let monitor = isMonitorMode
 
@@ -297,8 +316,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         mouseCtrl.onDwellProgress = { [weak self] progress in
+            guard windowFlag.get() else { return }
             Task { @MainActor in
-                self?.appState.dwellProgress = progress
+                self?.appState.telemetry.dwellProgress = progress
             }
         }
 
@@ -308,21 +328,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let p = String(format: "%+6.1f", sample.pitch * radToDeg)
                 let r = String(format: "%+6.1f", sample.roll * radToDeg)
                 let y = String(format: "%+6.1f", sample.yaw * radToDeg)
-                let rx = String(format: "%+5.2f", sample.rotationX)
-                let rz = String(format: "%+5.2f", sample.rotationZ)
+                let rx = String(format: "%+5.2f", sample.worldPitchRate)
+                let rz = String(format: "%+5.2f", sample.worldYawRate)
                 print("pose(deg) P:\(p) R:\(r) Y:\(y) | rate(rad/s) pitch:\(rx) yaw:\(rz)")
                 fflush(stdout)
             }
-            guard throttle.shouldUpdateUI() else { return }
+            guard windowFlag.get(), throttle.shouldUpdateUI() else { return }
             Task { @MainActor in
                 guard let self else { return }
-                self.appState.pitchDeg = sample.pitch * radToDeg
-                self.appState.rollDeg = sample.roll * radToDeg
-                self.appState.yawDeg = sample.yaw * radToDeg
-                self.appState.pitchRate = sample.rotationX
-                self.appState.yawRate = sample.rotationZ
-                if !self.appState.hasAutoCentered {
-                    self.appState.recenterPose()
+                let t = self.appState.telemetry
+                t.pitchDeg = sample.pitch * radToDeg
+                t.rollDeg = sample.roll * radToDeg
+                t.yawDeg = sample.yaw * radToDeg
+                t.pitchRate = sample.worldPitchRate
+                t.yawRate = sample.worldYawRate
+                if !t.hasAutoCentered {
+                    t.recenterPose()
                 }
             }
         }
@@ -335,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { @MainActor in
                 self?.appState.isAirPodsConnected = connected
                 if !connected {
-                    self?.appState.hasAutoCentered = false
+                    self?.appState.telemetry.hasAutoCentered = false
                 }
                 self?.refreshUI()
             }
@@ -459,11 +480,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.setContentSize(NSSize(width: 900, height: 740))
             window.center()
-            window.isReleasedWhenClosed = false
+            window.isReleasedWhenClosed = true
             window.delegate = self
             settingsWindow = window
         }
 
+        windowOpenFlag.set(true)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -494,7 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func recenterCoordinates() {
-        appState.recenterPose()
+        appState.telemetry.recenterPose()
         tracker.detector.reset()
         if config.mouse.enabled {
             mouseController.centerCursorOnMainScreen()

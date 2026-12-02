@@ -59,6 +59,9 @@ public struct HeadMotionSample: Sendable {
     public let rotationX: Double
     public let rotationY: Double
     public let rotationZ: Double
+    public let gravityX: Double
+    public let gravityY: Double
+    public let gravityZ: Double
 
     public init(
         timestamp: TimeInterval,
@@ -67,7 +70,10 @@ public struct HeadMotionSample: Sendable {
         yaw: Double,
         rotationX: Double,
         rotationY: Double,
-        rotationZ: Double
+        rotationZ: Double,
+        gravityX: Double = 0,
+        gravityY: Double = 0,
+        gravityZ: Double = -1
     ) {
         self.timestamp = timestamp
         self.pitch = pitch
@@ -76,6 +82,32 @@ public struct HeadMotionSample: Sendable {
         self.rotationX = rotationX
         self.rotationY = rotationY
         self.rotationZ = rotationZ
+        self.gravityX = gravityX
+        self.gravityY = gravityY
+        self.gravityZ = gravityZ
+    }
+
+    /// World-vertical yaw angular velocity (positive = turning left), invariant to sensor pitch/roll tilt.
+    public var worldYawRate: Double {
+        let normSq = gravityX * gravityX + gravityY * gravityY + gravityZ * gravityZ
+        guard normSq > 0.01 else { return rotationZ }
+        let invNorm = 1.0 / sqrt(normSq)
+        let gx = gravityX * invNorm
+        let gy = gravityY * invNorm
+        let gz = gravityZ * invNorm
+        return -(rotationX * gx + rotationY * gy + rotationZ * gz)
+    }
+
+    /// Pitch angular velocity with pure horizontal gravity-axis turn removed (eliminates pitch bleed during horizontal turns).
+    public var worldPitchRate: Double {
+        let normSq = gravityX * gravityX + gravityY * gravityY + gravityZ * gravityZ
+        guard normSq > 0.01 else { return rotationX }
+        let invNorm = 1.0 / sqrt(normSq)
+        let gx = gravityX * invNorm
+        let gy = gravityY * invNorm
+        let gz = gravityZ * invNorm
+        let dot = rotationX * gx + rotationY * gy + rotationZ * gz
+        return rotationX - dot * gx
     }
 }
 

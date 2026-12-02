@@ -67,10 +67,10 @@ public final class HeadMouseController: @unchecked Sendable {
 
         let dt = min(max((prevTime.map { sample.timestamp - $0 } ?? 0.016), 0.002), 0.05)
 
-        // Head turn (yaw / rotationZ): turning right is negative rotationZ -> +X on screen
-        // Head pitch (rotationX): tilting up is positive rotationX -> -Y on Quartz screen
-        let rawVx = -sample.rotationZ
-        let rawVy = -sample.rotationX
+        // Gravity-stabilized head turn & pitch: turning right is negative worldYawRate -> +X on screen
+        // Head pitch: tilting up is positive worldPitchRate -> -Y on Quartz screen
+        let rawVx = -sample.worldYawRate
+        let rawVy = -sample.worldPitchRate
 
         let vx = applyDeadzone(rawVx, deadzone: cfg.deadzoneRadPerSec)
         let vy = applyDeadzone(rawVy, deadzone: cfg.deadzoneRadPerSec)

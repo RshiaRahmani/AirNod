@@ -135,21 +135,20 @@ extension View {
 }
 
 @MainActor
-final class AppState: ObservableObject {
-    @Published var isTracking: Bool = false
-    @Published var isAirPodsConnected: Bool = false
-    @Published var accessibilityGranted: Bool = ActionExecutor.isAccessibilityGranted(prompt: false)
-
-    @Published var controlMode: ControlMode = .gestures
+final class MotionTelemetry: ObservableObject {
     @Published var pitchDeg: Double = 0
     @Published var rollDeg: Double = 0
     @Published var yawDeg: Double = 0
-    @Published var pitchOffsetDeg: Double = 0
-    @Published var rollOffsetDeg: Double = 0
-    @Published var yawOffsetDeg: Double = 0
-    var hasAutoCentered: Bool = false
     @Published var pitchRate: Double = 0
     @Published var yawRate: Double = 0
+    @Published var dwellProgress: Double = 0
+
+    var pitchOffsetDeg: Double = 0
+    var rollOffsetDeg: Double = 0
+    var yawOffsetDeg: Double = 0
+    var hasAutoCentered: Bool = false
+    var invertPitch: Bool = false
+    var invertYaw: Bool = false
 
     var centeredPitchDeg: Double {
         let delta = normalizeAngle(pitchDeg - pitchOffsetDeg)
@@ -176,10 +175,19 @@ final class AppState: ObservableObject {
         if angle < -180 { angle += 360 }
         return angle
     }
+}
 
+@MainActor
+final class AppState: ObservableObject {
+    let telemetry = MotionTelemetry()
+
+    @Published var isTracking: Bool = false
+    @Published var isAirPodsConnected: Bool = false
+    @Published var accessibilityGranted: Bool = ActionExecutor.isAccessibilityGranted(prompt: false)
+
+    @Published var controlMode: ControlMode = .gestures
     @Published var lastGestureText: String = "None yet"
     @Published var lastTriggeredDirection: GestureDirection?
-    @Published var dwellProgress: Double = 0
     @Published var statusBanner: String?
 
     // Gesture Settings
@@ -241,6 +249,8 @@ final class AppState: ObservableObject {
         cooldownSeconds = config.detector.cooldownSeconds
         invertPitch = config.detector.invertPitch
         invertYaw = config.detector.invertYaw
+        telemetry.invertPitch = invertPitch
+        telemetry.invertYaw = invertYaw
         advancedMode = config.detector.advancedMode
 
         controlMode = config.mouse.enabled ? .mouse : .gestures
@@ -292,6 +302,8 @@ final class AppState: ObservableObject {
     }
 
     func applyChanges() {
+        telemetry.invertPitch = invertPitch
+        telemetry.invertYaw = invertYaw
         let updated = buildConfig()
         onApplyConfig?(updated)
         accessibilityGranted = ActionExecutor.isAccessibilityGranted(prompt: false)
@@ -579,7 +591,7 @@ struct SettingsView: View {
                     if let action = state.onRecenterCoordinates {
                         action()
                     } else {
-                        state.recenterPose()
+                        state.telemetry.recenterPose()
                     }
                 } label: {
                     Label("Center", systemImage: "scope")
@@ -655,104 +667,12 @@ struct SettingsView: View {
     }
 
     private var dynamicHeadOrb: some View {
-        let pitchClamped = max(min(state.centeredPitchDeg * 0.85, 40), -40)
-        let yawClamped = max(min(state.centeredYawDeg * 0.85, 50), -50)
-        let rollClamped = max(min(state.centeredRollDeg * 0.65, 30), -30)
-        let yawRad = yawClamped * .pi / 180.0
-        let pitchRad = pitchClamped * .pi / 180.0
-
-        return VStack(spacing: 8) {
-            ZStack {
-                // Dark neutral inner orb
-                Circle()
-                    .fill(Color(white: 0.115))
-                    .frame(width: 156, height: 156)
-                    .overlay(
-                        Circle()
-                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                    )
-
-                // Dwell click progress ring (Head Mouse Mode)
-                if state.controlMode == .mouse && state.dwellClickEnabled && state.dwellProgress > 0 {
-                    Circle()
-                        .trim(from: 0, to: state.dwellProgress)
-                        .stroke(Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                        .frame(width: 148, height: 148)
-                        .rotationEffect(.degrees(-90))
-                }
-
-                // Directional pulse glow
-                if let dir = state.lastTriggeredDirection {
-                    Circle()
-                        .stroke(Color.accentColor.opacity(0.85), lineWidth: 3)
-                        .frame(width: 152, height: 152)
-                        .transition(.opacity)
-                        .id(dir.rawValue + state.lastGestureText)
-                }
-
-                // Subtle live directional pointer dot inside the orb rim
-                Circle()
-                    .fill(Color.cyan.opacity(0.85))
-                    .frame(width: 6, height: 6)
-                    .shadow(color: .cyan.opacity(0.6), radius: 4)
-                    .offset(
-                        x: -sin(yawRad) * 60,
-                        y: -sin(pitchRad) * 60
-                    )
-
-                // Apple head icon extruded in 3D (without surrounding waves)
-                ZStack {
-                    ForEach(0..<7, id: \.self) { layer in
-                        let depth = Double(6 - layer)
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 68, weight: .medium))
-                            .foregroundStyle(
-                                layer == 6
-                                    ? AnyShapeStyle(Color.white)
-                                    : AnyShapeStyle(Color(white: 0.25 + Double(layer) * 0.08))
-                            )
-                            .offset(
-                                x: sin(yawRad) * depth * 1.1,
-                                y: sin(pitchRad) * depth * 1.1
-                            )
-                    }
-                }
-                .frame(width: 108, height: 108)
-                .rotation3DEffect(
-                    .degrees(pitchClamped),
-                    axis: (x: 1, y: 0, z: 0),
-                    anchor: .center,
-                    perspective: 0.5
-                )
-                .rotation3DEffect(
-                    .degrees(-yawClamped),
-                    axis: (x: 0, y: 1, z: 0),
-                    anchor: .center,
-                    perspective: 0.5
-                )
-                .rotationEffect(.degrees(-rollClamped), anchor: .center)
-                .animation(.linear(duration: 0.06), value: state.pitchDeg)
-                .animation(.linear(duration: 0.06), value: state.yawDeg)
-                .animation(.linear(duration: 0.06), value: state.rollDeg)
-            }
-            .frame(width: 156, height: 156)
-
-            Button {
-                state.recenterPose()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "scope")
-                        .font(.system(size: 10))
-                    Text(String(format: "P:%+.0f° Y:%+.0f° • Center", state.centeredPitchDeg, state.centeredYawDeg))
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .liquidGlassCard(in: Capsule(), interactive: true)
-            }
-            .buttonStyle(.plain)
-        }
+        LiveHeadOrbSection(
+            telemetry: state.telemetry,
+            showDwellProgress: state.controlMode == .mouse && state.dwellClickEnabled,
+            lastTriggeredDirection: state.lastTriggeredDirection,
+            lastGestureText: state.lastGestureText
+        )
     }
 
     private func directionDropdownPill(direction: GestureDirection, width: CGFloat) -> some View {
@@ -850,8 +770,10 @@ struct SettingsView: View {
             Text("Flick Speed & Sensitivity")
                 .font(.headline)
 
-            speedBar(label: "Up / Down Speed", rate: abs(state.pitchRate), threshold: state.thresholdRadPerSec)
-            speedBar(label: "Left / Right Speed", rate: abs(state.yawRate), threshold: state.thresholdRadPerSec)
+            LiveSpeedBarsSection(
+                telemetry: state.telemetry,
+                threshold: state.thresholdRadPerSec
+            )
 
             liquidSliderRow(
                 title: "Trigger Speed Threshold",
@@ -1292,39 +1214,6 @@ struct SettingsView: View {
         }
     }
 
-    private func speedBar(label: String, rate: Double, threshold: Double) -> some View {
-        let maxScale = 6.0
-        let normalizedRate = min(rate / maxScale, 1.0)
-        let normalizedThreshold = min(threshold / maxScale, 1.0)
-        let isTriggered = rate >= threshold
-
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(label)
-                Spacer()
-                Text(String(format: "%.2f / %.1f rad/s", rate, threshold))
-                    .monospacedDigit()
-                    .foregroundStyle(isTriggered ? .green : .secondary)
-            }
-            .font(.caption)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.secondary.opacity(0.2))
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isTriggered ? Color.green : Color.accentColor)
-                        .frame(width: geo.size.width * normalizedRate)
-                    Rectangle()
-                        .fill(Color.orange)
-                        .frame(width: 2)
-                        .offset(x: geo.size.width * normalizedThreshold)
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-
     private func startRecordingShortcut(for direction: GestureDirection) {
         stopRecordingShortcut()
         recordingDirection = direction
@@ -1377,5 +1266,257 @@ struct SettingsView: View {
             0x73: "home", 0x77: "end", 0x74: "pageup", 0x79: "pagedown"
         ]
         return map[keyCode]
+    }
+}
+
+private struct LiveHeadOrbSection: View {
+    @ObservedObject var telemetry: MotionTelemetry
+    var showDwellProgress: Bool
+    var lastTriggeredDirection: GestureDirection?
+    var lastGestureText: String
+
+    var body: some View {
+        let pitchClamped = max(min(telemetry.centeredPitchDeg * 0.85, 40), -40)
+        let yawClamped = max(min(telemetry.centeredYawDeg * 0.85, 50), -50)
+        let rollClamped = max(min(telemetry.centeredRollDeg * 0.65, 30), -30)
+        let yawRad = yawClamped * .pi / 180.0
+        let pitchRad = pitchClamped * .pi / 180.0
+
+        return VStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(Color(white: 0.115))
+                    .frame(width: 156, height: 156)
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                    )
+
+                if showDwellProgress && telemetry.dwellProgress > 0 {
+                    Circle()
+                        .trim(from: 0, to: telemetry.dwellProgress)
+                        .stroke(Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .frame(width: 148, height: 148)
+                        .rotationEffect(.degrees(-90))
+                }
+
+                if let dir = lastTriggeredDirection {
+                    Circle()
+                        .stroke(Color.accentColor.opacity(0.85), lineWidth: 3)
+                        .frame(width: 152, height: 152)
+                        .transition(.opacity)
+                        .id(dir.rawValue + lastGestureText)
+                }
+
+                Circle()
+                    .fill(Color.cyan.opacity(0.85))
+                    .frame(width: 6, height: 6)
+                    .offset(
+                        x: -sin(yawRad) * 60,
+                        y: -sin(pitchRad) * 60
+                    )
+
+                RoundedReflectiveUserIcon(
+                    pitchDeg: pitchClamped,
+                    yawDeg: yawClamped,
+                    rollDeg: rollClamped
+                )
+            }
+            .frame(width: 156, height: 156)
+
+            Text(String(format: "P:%+.0f°  Y:%+.0f°", telemetry.centeredPitchDeg, telemetry.centeredYawDeg))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct LiveSpeedBarsSection: View {
+    @ObservedObject var telemetry: MotionTelemetry
+    var threshold: Double
+
+    var body: some View {
+        VStack(spacing: 12) {
+            barRow(label: "Up / Down Speed", rate: abs(telemetry.pitchRate))
+            barRow(label: "Left / Right Speed", rate: abs(telemetry.yawRate))
+        }
+    }
+
+    private func barRow(label: String, rate: Double) -> some View {
+        let maxScale = 6.0
+        let normalizedRate = min(rate / maxScale, 1.0)
+        let normalizedThreshold = min(threshold / maxScale, 1.0)
+        let isTriggered = rate >= threshold
+
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(String(format: "%.2f / %.1f rad/s", rate, threshold))
+                    .monospacedDigit()
+                    .foregroundStyle(isTriggered ? .green : .secondary)
+            }
+            .font(.caption)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.secondary.opacity(0.2))
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(isTriggered ? Color.green : Color.accentColor)
+                        .frame(width: geo.size.width * normalizedRate)
+                    Rectangle()
+                        .fill(Color.orange)
+                        .frame(width: 2)
+                        .offset(x: geo.size.width * normalizedThreshold)
+                }
+            }
+            .frame(height: 8)
+        }
+    }
+}
+
+private struct BustDomeShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        let r = min(w * 0.14, h * 0.32)
+        let k: CGFloat = 0.55228
+
+        path.move(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.maxY))
+        path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.maxY - r),
+            control1: CGPoint(x: rect.maxX - r * (1 - k), y: rect.maxY),
+            control2: CGPoint(x: rect.maxX, y: rect.maxY - r * (1 - k))
+        )
+        let archH = rect.maxY - r - rect.minY
+        path.addCurve(
+            to: CGPoint(x: rect.midX, y: rect.minY),
+            control1: CGPoint(x: rect.maxX, y: rect.minY + archH * (1 - k)),
+            control2: CGPoint(x: rect.midX + (w * 0.5) * k, y: rect.minY)
+        )
+        path.addCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - r),
+            control1: CGPoint(x: rect.midX - (w * 0.5) * k, y: rect.minY),
+            control2: CGPoint(x: rect.minX, y: rect.minY + archH * (1 - k))
+        )
+        path.addCurve(
+            to: CGPoint(x: rect.minX + r, y: rect.maxY),
+            control1: CGPoint(x: rect.minX, y: rect.maxY - r * (1 - k)),
+            control2: CGPoint(x: rect.minX + r * (1 - k), y: rect.maxY)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct RoundedReflectiveUserIcon: View {
+    var pitchDeg: Double
+    var yawDeg: Double
+    var rollDeg: Double
+
+    var body: some View {
+        let yawNorm = yawDeg / 50.0
+        let pitchNorm = pitchDeg / 40.0
+        let lightCenter = UnitPoint(
+            x: 0.35 + yawNorm * 0.18,
+            y: 0.25 + pitchNorm * 0.18
+        )
+
+        VStack(spacing: 7) {
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.white,
+                                Color(white: 0.84),
+                                Color(white: 0.54),
+                                Color(white: 0.34)
+                            ],
+                            center: lightCenter,
+                            startRadius: 2,
+                            endRadius: 34
+                        )
+                    )
+                Ellipse()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.white.opacity(0.82), Color.white.opacity(0.0)],
+                            center: .center,
+                            startRadius: 1,
+                            endRadius: 12
+                        )
+                    )
+                    .frame(width: 22, height: 12)
+                    .offset(x: -5 + yawNorm * 5, y: -11 + pitchNorm * 5)
+                Circle()
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.65),
+                                Color.cyan.opacity(0.28),
+                                Color.white.opacity(0.08)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.2
+                    )
+            }
+            .frame(width: 42, height: 42)
+            .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+
+            ZStack {
+                BustDomeShape()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.white.opacity(0.96),
+                                Color(white: 0.78),
+                                Color(white: 0.48),
+                                Color(white: 0.30)
+                            ],
+                            center: UnitPoint(x: 0.38 + yawNorm * 0.16, y: 0.18 + pitchNorm * 0.14),
+                            startRadius: 3,
+                            endRadius: 54
+                        )
+                    )
+                BustDomeShape()
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.60),
+                                Color.cyan.opacity(0.22),
+                                Color.white.opacity(0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.2
+                    )
+            }
+            .frame(width: 74, height: 36)
+            .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+        }
+        .frame(width: 96, height: 96)
+        .rotation3DEffect(
+            .degrees(pitchDeg),
+            axis: (x: 1, y: 0, z: 0),
+            anchor: .center,
+            perspective: 0.5
+        )
+        .rotation3DEffect(
+            .degrees(-yawDeg),
+            axis: (x: 0, y: 1, z: 0),
+            anchor: .center,
+            perspective: 0.5
+        )
+        .rotationEffect(.degrees(-rollDeg), anchor: .center)
+        .animation(.linear(duration: 0.06), value: pitchDeg)
+        .animation(.linear(duration: 0.06), value: yawDeg)
+        .animation(.linear(duration: 0.06), value: rollDeg)
     }
 }

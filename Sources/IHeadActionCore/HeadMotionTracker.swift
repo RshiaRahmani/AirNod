@@ -100,7 +100,10 @@ public final class HeadMotionTracker: NSObject, CMHeadphoneMotionManagerDelegate
                 yaw: motion.attitude.yaw,
                 rotationX: motion.rotationRate.x,
                 rotationY: motion.rotationRate.y,
-                rotationZ: motion.rotationRate.z
+                rotationZ: motion.rotationRate.z,
+                gravityX: motion.gravity.x,
+                gravityY: motion.gravity.y,
+                gravityZ: motion.gravity.z
             )
             self.onSample?(sample)
 
