@@ -2,6 +2,12 @@
 
 # AirNod
 
+[![Release](https://img.shields.io/github/v/release/RshiaRahmani/AirNod?style=flat&color=000000)](https://github.com/RshiaRahmani/AirNod/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-14.0%2B%20(arm64%20%7C%20x86__64)-000000?style=flat&logo=apple&logoColor=white)](https://github.com/RshiaRahmani/AirNod/releases/latest)
+[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat&logo=swift&logoColor=white)](Package.swift)
+[![Homebrew](https://img.shields.io/badge/brew-rshiarahmani%2Fairnod%2Fairnod-FBB040?style=flat&logo=homebrew&logoColor=white)](#option-2-install-via-homebrew)
+[![Downloads](https://img.shields.io/github/downloads/RshiaRahmani/AirNod/total?style=flat&color=897BEE)](https://github.com/RshiaRahmani/AirNod/releases)
+
 Track AirPods head position & fast directional flicks (`up`, `down`, `left`, `right`, plus optional 45° corners in Advanced Mode) on macOS to trigger media controls, Desktop/Space switching, keyboard shortcuts, Apple Shortcuts, shell commands, or Head Mouse cursor & click control — available as both a CLI (`airnod`) and a native macOS app (`Airnod.app` / `Airnod.dmg`).
 
 ## Requirements
