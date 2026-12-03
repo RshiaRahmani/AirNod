@@ -2,27 +2,27 @@
 import PackageDescription
 
 let package = Package(
-    name: "ihead-action",
+    name: "Airnod",
     platforms: [
         .macOS(.v14)
     ],
     products: [
         .library(
-            name: "IHeadActionCore",
-            targets: ["IHeadActionCore"]
+            name: "AirnodCore",
+            targets: ["AirnodCore"]
         ),
         .executable(
-            name: "ihead-action",
-            targets: ["ihead-action"]
+            name: "airnod",
+            targets: ["airnod"]
         ),
         .executable(
-            name: "IHeadActionApp",
-            targets: ["IHeadActionApp"]
+            name: "AirnodApp",
+            targets: ["AirnodApp"]
         )
     ],
     targets: [
         .target(
-            name: "IHeadActionCore",
+            name: "AirnodCore",
             linkerSettings: [
                 .linkedFramework("CoreMotion"),
                 .linkedFramework("CoreGraphics"),
@@ -31,8 +31,8 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "ihead-action",
-            dependencies: ["IHeadActionCore"],
+            name: "airnod",
+            dependencies: ["AirnodCore"],
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate",
@@ -43,8 +43,8 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "IHeadActionApp",
-            dependencies: ["IHeadActionCore"],
+            name: "AirnodApp",
+            dependencies: ["AirnodCore"],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
@@ -52,8 +52,8 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "IHeadActionCoreTests",
-            dependencies: ["IHeadActionCore"]
+            name: "AirnodCoreTests",
+            dependencies: ["AirnodCore"]
         )
     ]
 )

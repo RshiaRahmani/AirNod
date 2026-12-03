@@ -1,5 +1,5 @@
 import AppKit
-import IHeadActionCore
+import AirnodCore
 import SwiftUI
 
 enum SidebarSection: String, CaseIterable, Identifiable {
@@ -323,7 +323,7 @@ final class AppState: ObservableObject {
     }
 
     let creatorName = "Arshia Rahmanin"
-    let githubRepoURL = URL(string: "https://github.com/RshiaRahmani/ihead-action")!
+    let githubRepoURL = URL(string: "https://github.com/RshiaRahmani/Airnod")!
 
     func checkForUpdates() async {
         isCheckingUpdates = true
@@ -331,7 +331,7 @@ final class AppState: ObservableObject {
         updateStatusText = "Checking GitHub releases..."
         defer { isCheckingUpdates = false }
 
-        guard let apiURL = URL(string: "https://api.github.com/repos/RshiaRahmani/ihead-action/releases/latest") else {
+        guard let apiURL = URL(string: "https://api.github.com/repos/RshiaRahmani/Airnod/releases/latest") else {
             updateStatusText = "Invalid update URL."
             return
         }
@@ -425,7 +425,7 @@ struct SettingsView: View {
                         .foregroundStyle(.white)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("iHeadAction")
+                    Text("Airnod")
                         .font(.headline)
                     Text("v\(state.appVersion) (\(state.buildNumber))")
                         .font(.caption2)
@@ -533,7 +533,7 @@ struct SettingsView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("iHeadAction")
+                Text("Airnod")
                     .font(.title2.bold())
                 HStack(spacing: 6) {
                     Circle()
@@ -1074,7 +1074,7 @@ struct SettingsView: View {
                         .foregroundStyle(.white)
                 }
 
-                Text("iHeadAction")
+                Text("Airnod")
                     .font(.title.bold())
 
                 Text("Version \(state.appVersion) (Build \(state.buildNumber))")
@@ -1106,7 +1106,7 @@ struct SettingsView: View {
                     Spacer()
                     Link(destination: state.githubRepoURL) {
                         HStack(spacing: 5) {
-                            Text("github.com/RshiaRahmani/ihead-action")
+                            Text("github.com/RshiaRahmani/Airnod")
                             Image(systemName: "arrow.up.right.square")
                         }
                     }

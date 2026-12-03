@@ -440,11 +440,24 @@ public enum ConfigStore {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return home
             .appendingPathComponent(".config", isDirectory: true)
+            .appendingPathComponent("airnod", isDirectory: true)
+            .appendingPathComponent("config.json", isDirectory: false)
+    }
+
+    private static var legacyURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config", isDirectory: true)
             .appendingPathComponent("ihead-action", isDirectory: true)
             .appendingPathComponent("config.json", isDirectory: false)
     }
 
     public static func load(from url: URL = defaultURL) throws -> AppConfig {
+        if !FileManager.default.fileExists(atPath: url.path) && url == defaultURL {
+            if FileManager.default.fileExists(atPath: legacyURL.path) {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? FileManager.default.copyItem(at: legacyURL, to: url)
+            }
+        }
         guard FileManager.default.fileExists(atPath: url.path) else {
             return AppConfig()
         }

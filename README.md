@@ -1,11 +1,11 @@
-# iHeadAction
+# Airnod
 
-Track AirPods head position & fast directional flicks (`up`, `down`, `left`, `right`) on macOS to trigger media controls, keyboard shortcuts, Apple Shortcuts, or shell commands — available as both a CLI (`ihead-action`) and a menu bar app packaged as a `.dmg` (`iHeadAction.dmg`).
+Track AirPods head position & fast directional flicks (`up`, `down`, `left`, `right`, plus optional 45° corners in Advanced Mode) on macOS to trigger media controls, Desktop/Space switching, keyboard shortcuts, Apple Shortcuts, shell commands, or Head Mouse cursor & click control — available as both a CLI (`airnod`) and a native macOS app (`Airnod.app` / `Airnod.dmg`).
 
 ## Requirements
 
 - macOS 14.0+ (Sonoma or newer)
-- Compatible AirPods with Spatial Audio / Head Tracking (AirPods Pro, AirPods Max, AirPods 3/4, Beats Fit Pro)
+- Compatible AirPods / Beats with Spatial Audio / Head Tracking (AirPods Pro, AirPods Max, AirPods 3/4, Beats Fit Pro)
 - Swift 6.0+ / Xcode Command Line Tools (to build from source)
 
 ## Quick Start (CLI)
@@ -14,14 +14,14 @@ Build and run:
 
 ```bash
 swift build
-.build/debug/ihead-action status
-.build/debug/ihead-action monitor
-.build/debug/ihead-action run
+.build/debug/airnod status
+.build/debug/airnod monitor
+.build/debug/airnod run
 ```
 
 ### Configure Gestures
 
-Default mappings (`~/.config/ihead-action/config.json`):
+Default mappings (`~/.config/airnod/config.json`):
 - `up` → `media:volume-up`
 - `down` → `media:volume-down`
 - `left` → `media:prev-track`
@@ -30,17 +30,19 @@ Default mappings (`~/.config/ihead-action/config.json`):
 Customize via CLI:
 
 ```bash
-ihead-action config init
-ihead-action config set up "key:cmd+shift+space"
-ihead-action config set down "media:play-pause"
-ihead-action config set left "shell:open -a Safari"
-ihead-action config set right "shortcut:My Shortcut"
+airnod config init
+airnod config advanced on
+airnod config set up "key:cmd+shift+space"
+airnod config set up-right "system:next-space"
+airnod config set down "media:play-pause"
+airnod config set left "shell:open -a Safari"
+airnod config set right "shortcut:My Shortcut"
 ```
 
 Test an action without moving your head:
 
 ```bash
-ihead-action test-gesture up
+airnod test-gesture up
 ```
 
 ## Build `.app` and `.dmg`
@@ -50,7 +52,7 @@ ihead-action test-gesture up
 ```
 
 This outputs:
-- `build/iHeadAction.app` (menu bar app with bundled `ihead-action` CLI)
-- `build/iHeadAction.dmg` (drag-and-drop installer with `/Applications` symlink)
+- `build/Airnod.app` (macOS app with bundled `airnod` CLI)
+- `build/Airnod.dmg` (drag-and-drop installer with `/Applications` symlink)
 
-From the menu bar app, you can toggle tracking, switch sensitivity presets, edit/reload `~/.config/ihead-action/config.json`, grant Accessibility permissions (for `key:` shortcuts), and install the bundled `ihead-action` CLI to `~/.local/bin/ihead-action`.
+From **Preferences** inside `Airnod.app`, you can configure Dock & Menu Bar visibility, Open at Login, sound feedback, and install the bundled `airnod` CLI to `~/.local/bin/airnod`.

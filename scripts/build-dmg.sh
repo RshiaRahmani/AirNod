@@ -3,9 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
-APP_NAME="iHeadAction.app"
+APP_NAME="Airnod.app"
 APP_DIR="$BUILD_DIR/$APP_NAME"
-DMG_NAME="iHeadAction.dmg"
+DMG_NAME="Airnod.dmg"
 DMG_PATH="$BUILD_DIR/$DMG_NAME"
 STAGE_DIR="$BUILD_DIR/dmg-staging"
 
@@ -14,8 +14,8 @@ cd "$ROOT_DIR"
 swift build -c release
 
 BIN_DIR="$(swift build -c release --show-bin-path)"
-APP_BIN="$BIN_DIR/IHeadActionApp"
-CLI_BIN="$BIN_DIR/ihead-action"
+APP_BIN="$BIN_DIR/AirnodApp"
+CLI_BIN="$BIN_DIR/airnod"
 
 if [[ ! -f "$APP_BIN" || ! -f "$CLI_BIN" ]]; then
   echo "Error: Release binaries not found in $BIN_DIR" >&2
@@ -26,10 +26,10 @@ echo "==> Assembling $APP_NAME..."
 rm -rf "$APP_DIR" "$STAGE_DIR" "$DMG_PATH"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-cp "$APP_BIN" "$APP_DIR/Contents/MacOS/IHeadActionApp"
-cp "$CLI_BIN" "$APP_DIR/Contents/MacOS/ihead-action"
+cp "$APP_BIN" "$APP_DIR/Contents/MacOS/AirnodApp"
+cp "$CLI_BIN" "$APP_DIR/Contents/MacOS/airnod"
 cp "$ROOT_DIR/Resources/App-Info.plist" "$APP_DIR/Contents/Info.plist"
-chmod +x "$APP_DIR/Contents/MacOS/IHeadActionApp" "$APP_DIR/Contents/MacOS/ihead-action"
+chmod +x "$APP_DIR/Contents/MacOS/AirnodApp" "$APP_DIR/Contents/MacOS/airnod"
 
 ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
 rm -rf "$ICONSET_DIR"
@@ -52,7 +52,7 @@ cp -R "$APP_DIR" "$STAGE_DIR/"
 ln -s /Applications "$STAGE_DIR/Applications"
 
 hdiutil create \
-  -volname "iHeadAction" \
+  -volname "Airnod" \
   -srcfolder "$STAGE_DIR" \
   -ov \
   -format UDZO \

@@ -1,5 +1,5 @@
 import XCTest
-@testable import IHeadActionCore
+@testable import AirnodCore
 
 final class GestureDetectorTests: XCTestCase {
     func testDetectsUpDownLeftRightFlicks() {

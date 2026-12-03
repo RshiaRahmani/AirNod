@@ -3,14 +3,14 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.iheadaction.cli</string>
+    <string>com.airnod.cli</string>
     <key>CFBundleName</key>
-    <string>ihead-action</string>
+    <string>airnod</string>
     <key>CFBundleVersion</key>
     <string>1.0.0</string>
     <key>CFBundleShortVersionString</key>
     <string>1.0.0</string>
     <key>NSMotionUsageDescription</key>
-    <string>ihead-action tracks AirPods head motion to trigger shortcuts and commands when you flick your head up, down, left, or right.</string>
+    <string>airnod tracks AirPods head motion to trigger shortcuts and commands when you flick your head up, down, left, or right.</string>
 </dict>
 </plist>

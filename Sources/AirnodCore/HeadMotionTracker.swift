@@ -58,7 +58,7 @@ public final class HeadMotionTracker: NSObject, CMHeadphoneMotionManagerDelegate
     public init(detector: GestureDetector = GestureDetector()) {
         self.detector = detector
         let q = OperationQueue()
-        q.name = "com.iheadaction.motion"
+        q.name = "com.airnod.motion"
         q.maxConcurrentOperationCount = 1
         self.queue = q
         super.init()

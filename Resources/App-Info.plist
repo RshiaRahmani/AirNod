@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>IHeadActionApp</string>
+    <string>AirnodApp</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.iheadaction.app</string>
+    <string>com.airnod.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>iHeadAction</string>
+    <string>Airnod</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -27,6 +27,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMotionUsageDescription</key>
-    <string>iHeadAction tracks AirPods head motion to trigger shortcuts and commands when you flick your head up, down, left, or right.</string>
+    <string>Airnod tracks AirPods head motion to trigger shortcuts and commands when you flick your head up, down, left, or right.</string>
 </dict>
 </plist>

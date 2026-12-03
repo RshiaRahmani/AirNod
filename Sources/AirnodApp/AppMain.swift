@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import IHeadActionCore
+import AirnodCore
 import ServiceManagement
 import SwiftUI
 
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if isMonitorMode {
             let perms = ActionExecutor.permissionDetails()
             let motion = HeadMotionTracker.currentStatus()
-            print("iHeadAction monitor started (threshold: \(config.detector.thresholdRadPerSec) rad/s)")
+            print("Airnod monitor started (threshold: \(config.detector.thresholdRadPerSec) rad/s)")
             print("[Diag] bundle=\(Bundle.main.bundlePath) ax=\(perms.ax) postEvent=\(perms.postEvent) motionAuth=\(motion.authorizationDescription) mouseEnabled=\(config.mouse.enabled)")
             fflush(stdout)
         } else if config.preferences.openWindowOnLaunch {
@@ -254,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit iHeadAction", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit Airnod", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -446,7 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let symbolName = isTrackingEnabled ? "headphones" : "headphones.slash"
         if let button = statusItem?.button {
-            button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "iHeadAction")
+            button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Airnod")
         }
 
         if let err = lastErrorText {
@@ -473,7 +473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsView(state: appState))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "iHeadAction"
+            window.title = "Airnod"
             window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = NSColor(white: 0.10, alpha: 1.0)
             window.titlebarAppearsTransparent = true
@@ -561,21 +561,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.messageText = granted ? "Accessibility Permission Granted" : "Accessibility Permission Required"
         alert.informativeText = granted
             ? "Keyboard shortcut actions (key:...) are ready to use."
-            : "Enable iHeadAction in System Settings > Privacy & Security > Accessibility to use key: shortcut actions."
+            : "Enable Airnod in System Settings > Privacy & Security > Accessibility to use key: shortcut actions."
         alert.runModal()
     }
 
     @objc private func installCLI() {
         let cliSource = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/MacOS/ihead-action")
+            .appendingPathComponent("Contents/MacOS/airnod")
         let localBin = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".local/bin", isDirectory: true)
-        let dest = localBin.appendingPathComponent("ihead-action")
+        let dest = localBin.appendingPathComponent("airnod")
 
         let alert = NSAlert()
         do {
             guard FileManager.default.fileExists(atPath: cliSource.path) else {
-                throw NSError(domain: "iHeadAction", code: 1, userInfo: [
+                throw NSError(domain: "Airnod", code: 1, userInfo: [
                     NSLocalizedDescriptionKey: "Bundled CLI binary not found at \(cliSource.path)."
                 ])
             }
@@ -585,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             try FileManager.default.createSymbolicLink(at: dest, withDestinationURL: cliSource)
             alert.messageText = "CLI Installed"
-            alert.informativeText = "Linked ihead-action to \(dest.path).\nMake sure ~/.local/bin is in your PATH."
+            alert.informativeText = "Linked airnod to \(dest.path).\nMake sure ~/.local/bin is in your PATH."
         } catch {
             alert.messageText = "CLI Install Failed"
             alert.informativeText = error.localizedDescription
@@ -599,7 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 @main
-enum IHeadActionMain {
+enum AirnodMain {
     @MainActor
     static func main() {
         let app = NSApplication.shared

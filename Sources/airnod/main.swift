@@ -1,5 +1,5 @@
 import Foundation
-import IHeadActionCore
+import AirnodCore
 
 private struct CLIOptions {
     var command: String = "run"
@@ -16,10 +16,10 @@ private struct CLIOptions {
 
 private func printUsage() {
     print("""
-    ihead-action — Track AirPods head gestures (up/down/left/right + optional 45° corners) and trigger macOS actions
+    airnod — Track AirPods head gestures (up/down/left/right + optional 45° corners) and trigger macOS actions
 
     USAGE:
-      ihead-action [command] [options]
+      airnod [command] [options]
 
     COMMANDS:
       run                     Start tracking AirPods head gestures and run configured actions (default)
@@ -27,7 +27,7 @@ private func printUsage() {
       status                  Check AirPods motion availability and Accessibility permissions
       config [subcommand]     Show or edit gesture-to-action mappings:
                                 config                  Print current configuration
-                                config init             Write default config to ~/.config/ihead-action/config.json
+                                config init             Write default config to ~/.config/airnod/config.json
                                 config advanced <on|off> Enable/disable 8-way 45° corner gestures
                                 config set <dir> <act>  Bind up|down|left|right|up-left|up-right|down-left|down-right
       test-gesture <dir>      Simulate a gesture and run its action
@@ -151,12 +151,12 @@ private func runConfigCommand(_ opts: CLIOptions) throws {
         print("Wrote default configuration to \(opts.configURL.path)")
     case "advanced":
         guard opts.positional.count >= 2 else {
-            fputs("Usage: ihead-action config advanced <on|off>\n", stderr)
+            fputs("Usage: airnod config advanced <on|off>\n", stderr)
             exit(1)
         }
         let val = opts.positional[1].lowercased()
         guard val == "on" || val == "off" || val == "true" || val == "false" else {
-            fputs("Usage: ihead-action config advanced <on|off>\n", stderr)
+            fputs("Usage: airnod config advanced <on|off>\n", stderr)
             exit(1)
         }
         var config = try ConfigStore.load(from: opts.configURL)
@@ -165,7 +165,7 @@ private func runConfigCommand(_ opts: CLIOptions) throws {
         print("Advanced Mode (45° corners): \(config.detector.advancedMode ? "on" : "off")")
     case "set":
         guard opts.positional.count >= 3 else {
-            fputs("Usage: ihead-action config set <dir> <action>\n", stderr)
+            fputs("Usage: airnod config set <dir> <action>\n", stderr)
             exit(1)
         }
         let dirRaw = opts.positional[1].lowercased()
@@ -188,7 +188,7 @@ private func runTestGesture(_ opts: CLIOptions) throws {
     guard let dirRaw = opts.positional.first?.lowercased(),
           let direction = GestureDirection(rawValue: dirRaw) else {
         let valid = GestureDirection.allCases.map(\.rawValue).joined(separator: "|")
-        fputs("Usage: ihead-action test-gesture <\(valid)>\n", stderr)
+        fputs("Usage: airnod test-gesture <\(valid)>\n", stderr)
         exit(1)
     }
     let config = try loadConfiguredApp(opts)
@@ -207,7 +207,7 @@ private func runTracking(monitorOnly: Bool, opts: CLIOptions) throws {
     if monitorOnly {
         print("Monitoring AirPods head motion (threshold: \(config.detector.thresholdRadPerSec) rad/s, mode: \(config.detector.advancedMode ? "8-way" : "4-way")). Press Ctrl+C to stop.")
     } else {
-        print("ihead-action started (threshold: \(config.detector.thresholdRadPerSec) rad/s, cooldown: \(config.detector.cooldownSeconds)s, mode: \(config.detector.advancedMode ? "8-way" : "4-way"))\(opts.dryRun ? " [dry-run]" : "")")
+        print("airnod started (threshold: \(config.detector.thresholdRadPerSec) rad/s, cooldown: \(config.detector.cooldownSeconds)s, mode: \(config.detector.advancedMode ? "8-way" : "4-way"))\(opts.dryRun ? " [dry-run]" : "")")
         let dirs = config.detector.advancedMode ? GestureDirection.allCases : GestureDirection.cardinalDirections
         for dir in dirs {
             print("  \(dir.symbol) \(dir.rawValue.padding(toLength: 10, withPad: " ", startingAt: 0)) -> \(config.action(for: dir).serialized)")
@@ -266,7 +266,7 @@ private func runTracking(monitorOnly: Bool, opts: CLIOptions) throws {
     try tracker.start()
 
     signal(SIGINT) { _ in
-        print("\nStopping ihead-action...")
+        print("\nStopping airnod...")
         exit(0)
     }
 
@@ -293,7 +293,7 @@ do {
     case "run":
         try runTracking(monitorOnly: false, opts: opts)
     default:
-        fputs("Unknown command '\(opts.command)'. Run 'ihead-action help' for usage.\n", stderr)
+        fputs("Unknown command '\(opts.command)'. Run 'airnod help' for usage.\n", stderr)
         exit(1)
     }
 } catch {
