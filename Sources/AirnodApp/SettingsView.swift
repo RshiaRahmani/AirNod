@@ -402,6 +402,7 @@ struct SettingsView: View {
     @ObservedObject var state: AppState
     @State private var recordingDirection: GestureDirection?
     @State private var keyMonitor: Any?
+    @State private var showWhatsNew = false
 
     var body: some View {
         Group {
@@ -424,6 +425,13 @@ struct SettingsView: View {
         .tint(AirnodTheme.accent)
         .onDisappear {
             stopRecordingShortcut()
+        }
+        .sheet(isPresented: $showWhatsNew) {
+            WhatsNewSheet(
+                appVersion: state.appVersion,
+                buildNumber: state.buildNumber,
+                repoURL: state.githubRepoURL
+            )
         }
     }
 
@@ -469,13 +477,13 @@ struct SettingsView: View {
             Spacer()
 
             Button {
-                state.onOpenOnboardingGuide?()
+                showWhatsNew = true
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(AirnodTheme.lavenderLight)
-                    Text("Welcome Guide")
+                    Text("What's New")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(AirnodTheme.textPrimary)
                     Spacer()
@@ -487,8 +495,11 @@ struct SettingsView: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .airnodCard(cornerRadius: 10)
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .focusable(false)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -1319,9 +1330,6 @@ private struct AirnodAppIconFallback: View {
         let squircleSize = size * 0.84
         let cornerRadius = squircleSize * 0.225
         let u = size * 0.285
-        let earW = 0.125 * u
-        let earH = 0.340 * u
-        let earRim = 0.017 * u
 
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -1339,32 +1347,10 @@ private struct AirnodAppIconFallback: View {
                 )
 
             ZStack {
-                Circle().fill(AirnodTheme.ringOuter).frame(width: size * 0.69, height: size * 0.69)
-                Circle().fill(AirnodTheme.ringMid).frame(width: size * 0.555, height: size * 0.555)
-                Circle().fill(AirnodTheme.ringInner).frame(width: size * 0.415, height: size * 0.415)
-                Circle().fill(AirnodTheme.lavenderLight).frame(width: size * 0.215, height: size * 0.215)
-
-                ZStack {
-                    Circle()
-                        .fill(Color(red: 236 / 255, green: 238 / 255, blue: 252 / 255).opacity(0.92))
-                        .frame(width: (0.115 + 0.044) * u, height: (0.115 + 0.044) * u)
-                    Circle()
-                        .fill(Color(red: 122 / 255, green: 108 / 255, blue: 224 / 255))
-                        .frame(width: 0.115 * u, height: 0.115 * u)
-                }
-                .offset(y: 0.066 * u)
-
-                ForEach([-1.0, 1.0], id: \.self) { side in
-                    ZStack {
-                        Capsule()
-                            .fill(Color(red: 242 / 255, green: 243 / 255, blue: 254 / 255).opacity(0.94))
-                            .frame(width: earW + earRim * 2, height: earH + earRim * 2)
-                        Capsule()
-                            .fill(AirnodTheme.accent)
-                            .frame(width: earW, height: earH)
-                    }
-                    .offset(x: side * 0.512 * u, y: -0.375 * u)
-                }
+                Circle().fill(AirnodTheme.ringOuter.opacity(0.28)).frame(width: size * 0.69, height: size * 0.69)
+                Circle().fill(AirnodTheme.ringMid.opacity(0.24)).frame(width: size * 0.555, height: size * 0.555)
+                Circle().fill(AirnodTheme.ringInner.opacity(0.20)).frame(width: size * 0.415, height: size * 0.415)
+                Circle().fill(AirnodTheme.lavenderLight.opacity(0.16)).frame(width: size * 0.215, height: size * 0.215)
 
                 Circle()
                     .fill(
@@ -1401,5 +1387,96 @@ private struct AirnodAppIconFallback: View {
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .frame(width: size, height: size)
+    }
+}
+
+private struct WhatsNewSheet: View {
+    let appVersion: String
+    let buildNumber: String
+    let repoURL: URL
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Item: Identifiable {
+        let icon: String
+        let title: String
+        let detail: String
+        var id: String { title }
+    }
+
+    private let items: [Item] = [
+        Item(icon: "sparkles", title: "Renamed to Airnod", detail: "Updated app, CLI (`airnod`), bundle IDs, and configuration paths with automatic migration."),
+        Item(icon: "arrow.up.and.down.and.arrow.left.and.right", title: "8-Way Head Gestures", detail: "Directional flick detection with clean 45-degree corner isolation and sensitivity controls."),
+        Item(icon: "person.wave.2.fill", title: "Live Head Tracker & Spatial Audio", detail: "Lightweight live head orientation visualizer with quick recenter and spatial audio controls."),
+        Item(icon: "menubar.rectangle", title: "Menu Bar & Dock Modes", detail: "Run in the Menu Bar, Dock, or both, plus full `airnod` CLI support.")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(AirnodTheme.accent.opacity(0.22))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "sparkles")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(AirnodTheme.lavenderLight)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("What's New in Airnod")
+                        .font(.title2.bold())
+                        .foregroundStyle(AirnodTheme.textPrimary)
+                    Text("Version \(appVersion) (Build \(buildNumber))")
+                        .font(.caption)
+                        .foregroundStyle(AirnodTheme.textSecondary)
+                }
+
+                Spacer()
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(items) { item in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: item.icon)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(AirnodTheme.lavenderLight)
+                            .frame(width: 24, height: 24)
+                            .padding(.top, 2)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AirnodTheme.textPrimary)
+                            Text(item.detail)
+                                .font(.caption)
+                                .foregroundStyle(AirnodTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .airnodCard(cornerRadius: 12)
+                }
+            }
+
+            HStack {
+                Link(destination: repoURL.appendingPathComponent("releases")) {
+                    Label("View Releases", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 14, verticalPadding: 6))
+
+                Spacer()
+
+                Button("Done") {
+                    dismiss()
+                }
+                .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 18, verticalPadding: 6))
+                .focusEffectDisabled()
+            }
+        }
+        .padding(22)
+        .frame(width: 480)
+        .background(AirnodTheme.bg)
+        .preferredColorScheme(.dark)
     }
 }

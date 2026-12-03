@@ -76,61 +76,16 @@ for (filename, px) in specs {
         circle.fill()
     }
 
-    // Concentric radar circles behind the user bust, bounded well inside the squircle.
-    fillCircle(diameter: size * 0.69, color: rgbColor(75, 77, 78))       // #4B4D4E
-    fillCircle(diameter: size * 0.555, color: rgbColor(133, 137, 152))   // #858998
-    fillCircle(diameter: size * 0.415, color: rgbColor(174, 179, 213))   // #AEB3D5
-    fillCircle(diameter: size * 0.215, color: rgbColor(211, 216, 250))   // #D3D8FA
+    // Concentric radar circles behind the user bust, low opacity so the bust stands out clearly.
+    fillCircle(diameter: size * 0.69, color: rgbColor(75, 77, 78, 0.28))       // #4B4D4E
+    fillCircle(diameter: size * 0.555, color: rgbColor(133, 137, 152, 0.24))   // #858998
+    fillCircle(diameter: size * 0.415, color: rgbColor(174, 179, 213, 0.20))   // #AEB3D5
+    fillCircle(diameter: size * 0.215, color: rgbColor(211, 216, 250, 0.16))   // #D3D8FA
 
-    // Large 3D-shaded user bust icon with AirPods ear capsules & spatial dot.
+    // Large 3D-shaded user bust icon.
     let u = size * 0.285
     let headD = 1.0 * u
     let headCenterY = cy + 0.45 * u
-
-    // Spatial tracking dot tucked cleanly beneath the chin.
-    let dotD = 0.115 * u
-    let dotBorder = 0.022 * u
-    let dotCenterY = headCenterY - headD * 0.5 - 0.016 * u
-    let dotRingD = dotD + dotBorder * 2.0
-    let dotRingPath = NSBezierPath(ovalIn: NSRect(
-        x: cx - dotRingD * 0.5,
-        y: dotCenterY - dotRingD * 0.5,
-        width: dotRingD,
-        height: dotRingD
-    ))
-    rgbColor(236, 238, 252, 0.92).setFill()
-    dotRingPath.fill()
-
-    let dotFillPath = NSBezierPath(ovalIn: NSRect(
-        x: cx - dotD * 0.5,
-        y: dotCenterY - dotD * 0.5,
-        width: dotD,
-        height: dotD
-    ))
-    rgbColor(122, 108, 224).setFill()
-    dotFillPath.fill()
-
-    // Purple AirPods ear capsules with crisp light rim flanking the head.
-    let earW = 0.125 * u
-    let earH = 0.340 * u
-    let earRim = 0.017 * u
-    let earOffsetX = 0.512 * u
-    let earCenterY = headCenterY - 0.075 * u
-
-    for side in [-1.0, 1.0] as [CGFloat] {
-        let earCX = cx + side * earOffsetX
-        let outerW = earW + earRim * 2.0
-        let outerH = earH + earRim * 2.0
-        let outerRect = NSRect(x: earCX - outerW * 0.5, y: earCenterY - outerH * 0.5, width: outerW, height: outerH)
-        let outerPath = NSBezierPath(roundedRect: outerRect, xRadius: outerW * 0.5, yRadius: outerW * 0.5)
-        rgbColor(242, 243, 254, 0.94).setFill()
-        outerPath.fill()
-
-        let innerRect = NSRect(x: earCX - earW * 0.5, y: earCenterY - earH * 0.5, width: earW, height: earH)
-        let innerPath = NSBezierPath(roundedRect: innerRect, xRadius: earW * 0.5, yRadius: earW * 0.5)
-        rgbColor(137, 124, 238).setFill() // #897CEE
-        innerPath.fill()
-    }
 
     // Head sphere with soft drop shadow and 3D diagonal white-to-lavender shading.
     let headRect = NSRect(x: cx - headD * 0.5, y: headCenterY - headD * 0.5, width: headD, height: headD)
