@@ -147,13 +147,15 @@ final class GestureDetectorTests: XCTestCase {
             showInMenuBar: false,
             openWindowOnLaunch: false,
             keepRunningWhenClosed: false,
-            soundFeedback: true
+            soundFeedback: true,
+            hasCompletedOnboarding: true
         )
         let data = try JSONEncoder().encode(custom)
         let roundTripped = try JSONDecoder().decode(AppConfig.self, from: data)
         XCTAssertEqual(roundTripped.preferences, custom.preferences)
         XCTAssertTrue(roundTripped.preferences.showInDock)
         XCTAssertFalse(roundTripped.preferences.showInMenuBar)
+        XCTAssertTrue(roundTripped.preferences.hasCompletedOnboarding)
 
         let legacyDockJSON = """
         {

@@ -11,7 +11,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var iconName: String {
         switch self {
-        case .controls: return "person.fill"
+        case .controls: return "airpodspro"
         case .preferences: return "gearshape.fill"
         case .info: return "info.circle.fill"
         }
@@ -115,25 +115,6 @@ struct DirectionBinding: Equatable {
     }
 }
 
-extension View {
-    @ViewBuilder
-    func liquidGlassCard<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
-        } else {
-            self.background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(.white.opacity(0.18), lineWidth: 1))
-        }
-    }
-
-    func sectionCard(cornerRadius: CGFloat = 18) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .background(shape.fill(Color(white: 0.165)))
-            .overlay(shape.stroke(Color.white.opacity(0.08), lineWidth: 1))
-    }
-}
-
 @MainActor
 final class MotionTelemetry: ObservableObject {
     @Published var pitchDeg: Double = 0
@@ -211,6 +192,17 @@ final class AppState: ObservableObject {
     @Published var openWindowOnLaunch: Bool = true
     @Published var keepRunningWhenClosed: Bool = true
     @Published var soundFeedback: Bool = false
+    @Published var hasCompletedOnboarding: Bool = false
+
+    // Onboarding & Live Permissions State
+    @Published var showOnboarding: Bool = false
+    @Published var isTestingOnboardingTracker: Bool = false {
+        didSet { onTestingOnboardingChanged?(isTestingOnboardingTracker) }
+    }
+    @Published var onboardingDetectedDirections: Set<GestureDirection> = []
+    @Published var lastOnboardingGesture: GestureDirection?
+    @Published var motionAuthorization: MotionAuthorizationState = HeadMotionTracker.currentStatus().authorizationState
+    @Published var motionAvailable: Bool = HeadMotionTracker.currentStatus().isAvailable
 
     @Published var bindings: [GestureDirection: DirectionBinding] = [
         .up: DirectionBinding(from: .system(.missionControl)),
@@ -234,6 +226,16 @@ final class AppState: ObservableObject {
     var onInstallCLI: (() -> Void)?
     var onOpenConfigFile: (() -> Void)?
     var onRecenterCoordinates: (() -> Void)?
+    var onRequestMotionAccess: (() -> Void)?
+    var onCompleteOnboarding: (() -> Void)?
+    var onOpenOnboardingGuide: (() -> Void)?
+    var onTestingOnboardingChanged: ((Bool) -> Void)?
+
+    func refreshMotionStatus() {
+        let motion = HeadMotionTracker.currentStatus()
+        motionAuthorization = motion.authorizationState
+        motionAvailable = motion.isAvailable
+    }
 
     func openSpatialAudioSettings() {
         if let soundURL = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") {
@@ -265,6 +267,7 @@ final class AppState: ObservableObject {
         openWindowOnLaunch = config.preferences.openWindowOnLaunch
         keepRunningWhenClosed = config.preferences.keepRunningWhenClosed
         soundFeedback = config.preferences.soundFeedback
+        hasCompletedOnboarding = config.preferences.hasCompletedOnboarding
 
         for dir in GestureDirection.allCases {
             bindings[dir] = DirectionBinding(from: config.action(for: dir))
@@ -296,7 +299,8 @@ final class AppState: ObservableObject {
             showInMenuBar: showInMenuBar,
             openWindowOnLaunch: openWindowOnLaunch,
             keepRunningWhenClosed: keepRunningWhenClosed,
-            soundFeedback: soundFeedback
+            soundFeedback: soundFeedback,
+            hasCompletedOnboarding: hasCompletedOnboarding
         )
         return AppConfig(detector: detector, actions: actions, mouse: mouse, preferences: prefs)
     }
@@ -400,14 +404,24 @@ struct SettingsView: View {
     @State private var keyMonitor: Any?
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Divider()
-                .overlay(Color.white.opacity(0.08))
-            detailContent
+        Group {
+            if state.showOnboarding {
+                OnboardingView(state: state)
+                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
+            } else {
+                HStack(spacing: 0) {
+                    sidebar
+                    Divider()
+                        .overlay(Color.white.opacity(0.08))
+                    detailContent
+                }
+                .transition(.opacity)
+            }
         }
+        .animation(.easeInOut(duration: 0.25), value: state.showOnboarding)
         .frame(minWidth: 880, minHeight: 700)
         .preferredColorScheme(.dark)
+        .tint(AirnodTheme.accent)
         .onDisappear {
             stopRecordingShortcut()
         }
@@ -417,19 +431,23 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(white: 0.20))
+                    Circle()
+                        .fill(AirnodTheme.ringOuter)
                         .frame(width: 34, height: 34)
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 16, weight: .medium))
+                    Circle()
+                        .fill(AirnodTheme.accent)
+                        .frame(width: 14, height: 14)
+                    Image(systemName: "airpodspro")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Airnod")
                         .font(.headline)
+                        .foregroundStyle(AirnodTheme.textPrimary)
                     Text("v\(state.appVersion) (\(state.buildNumber))")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AirnodTheme.textSecondary)
                 }
             }
             .padding(.horizontal, 8)
@@ -445,14 +463,14 @@ struct SettingsView: View {
                             Image(systemName: section.iconName)
                                 .font(.system(size: 14, weight: .semibold))
                                 .frame(width: 20)
-                                .foregroundStyle(isSelected ? .white : .secondary)
+                                .foregroundStyle(isSelected ? .white : AirnodTheme.textSecondary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(section.rawValue)
                                     .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? .white : .primary)
+                                    .foregroundStyle(isSelected ? .white : AirnodTheme.textPrimary)
                                 Text(section.subtitle)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(isSelected ? Color.white.opacity(0.78) : AirnodTheme.textSecondary)
                                     .lineLimit(1)
                             }
                             Spacer()
@@ -461,7 +479,7 @@ struct SettingsView: View {
                         .padding(.vertical, 8)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? Color(white: 0.22) : Color.clear)
+                                .fill(isSelected ? AirnodTheme.accent : Color.clear)
                         )
                         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
@@ -473,32 +491,54 @@ struct SettingsView: View {
 
             Spacer()
 
+            Button {
+                state.onOpenOnboardingGuide?()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AirnodTheme.lavenderLight)
+                    Text("Welcome Guide")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(AirnodTheme.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(AirnodTheme.textSecondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .airnodCard(cornerRadius: 10)
+            }
+            .buttonStyle(.plain)
+
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(state.isAirPodsConnected ? Color.green : Color.orange)
+                        .fill(state.isAirPodsConnected ? Color.white : AirnodTheme.ringMid)
                         .frame(width: 8, height: 8)
                     Text(state.isAirPodsConnected ? "AirPods Connected" : "Waiting for AirPods")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AirnodTheme.textPrimary)
                 }
                 Text(state.isTracking ? "Tracking Active" : "Tracking Paused")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AirnodTheme.textSecondary)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .sectionCard(cornerRadius: 12)
+            .airnodCard(cornerRadius: 12)
         }
         .padding(12)
         .frame(width: 220)
         .frame(maxHeight: .infinity)
-        .background(Color(white: 0.125))
+        .background(AirnodTheme.sidebarBg)
     }
 
     private var detailContent: some View {
         ZStack {
-            Color(white: 0.095)
+            AirnodTheme.bg
                 .ignoresSafeArea()
 
             ScrollView {
@@ -535,18 +575,19 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Airnod")
                     .font(.title2.bold())
+                    .foregroundStyle(AirnodTheme.textPrimary)
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(state.isAirPodsConnected ? Color.green : Color.orange)
+                        .fill(state.isAirPodsConnected ? Color.white : AirnodTheme.ringMid)
                         .frame(width: 8, height: 8)
                     Text(state.isAirPodsConnected ? "AirPods Connected" : "Waiting for AirPods")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AirnodTheme.textSecondary)
                     Text("•")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AirnodTheme.textSecondary)
                     Text("Last: \(state.lastGestureText)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AirnodTheme.lavenderLight)
                         .lineLimit(1)
                 }
             }
@@ -564,11 +605,17 @@ struct SettingsView: View {
                 state.applyChanges()
             }
 
-            Button(state.isTracking ? "Pause" : "Start") {
-                state.onToggleTracking?()
+            if state.isTracking {
+                Button("Pause") {
+                    state.onToggleTracking?()
+                }
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 16, verticalPadding: 6))
+            } else {
+                Button("Start") {
+                    state.onToggleTracking?()
+                }
+                .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 18, verticalPadding: 6))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(state.isTracking ? .orange : .blue)
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
@@ -595,17 +642,17 @@ struct SettingsView: View {
                     }
                 } label: {
                     Label("Center", systemImage: "scope")
+                        .font(.caption.weight(.medium))
                 }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 11, verticalPadding: 4))
 
                 Button {
                     state.openSpatialAudioSettings()
                 } label: {
                     Label("Spatial Audio", systemImage: "person.spatialaudio.fill")
+                        .font(.caption.weight(.medium))
                 }
-                .controlSize(.small)
-                .buttonStyle(.bordered)
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 11, verticalPadding: 4))
 
                 if state.controlMode == .gestures {
                     Toggle("Advanced Mode (45° Corners)", isOn: $state.advancedMode)
@@ -663,7 +710,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .padding(18)
-        .sectionCard(cornerRadius: 22)
+        .airnodCard(cornerRadius: 22)
     }
 
     private var dynamicHeadOrb: some View {
@@ -727,11 +774,7 @@ struct SettingsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(width: width, height: 48, alignment: .leading)
-            .liquidGlassCard(in: Capsule(), interactive: true)
-            .overlay(
-                Capsule()
-                    .stroke(isHighlighted ? Color.accentColor : Color.clear, lineWidth: 2)
-            )
+            .airnodPillSurface(highlighted: isHighlighted)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -747,9 +790,10 @@ struct SettingsView: View {
     private var accessibilityBanner: some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.yellow)
+                .foregroundStyle(AirnodTheme.lavenderLight)
             Text("Accessibility permission is required for Desktop switching, Keyboard Shortcuts, and Head Mouse Control.")
                 .font(.caption)
+                .foregroundStyle(AirnodTheme.textPrimary)
             Spacer()
             Button("Grant Access") {
                 let granted = ActionExecutor.isAccessibilityGranted(prompt: true)
@@ -758,11 +802,10 @@ struct SettingsView: View {
                     NSWorkspace.shared.open(url)
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 14, verticalPadding: 5))
         }
         .padding(12)
-        .sectionCard(cornerRadius: 14)
+        .airnodCard(cornerRadius: 14)
     }
 
     private var gestureSpeedCard: some View {
@@ -801,7 +844,7 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .sectionCard(cornerRadius: 18)
+        .airnodCard(cornerRadius: 18)
     }
 
     private var customActionsCard: some View {
@@ -812,7 +855,7 @@ struct SettingsView: View {
                 Spacer()
                 Text(state.advancedMode ? "8 Directions Active" : "4 Directions Active")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AirnodTheme.textSecondary)
             }
 
             ForEach(state.activeDirections, id: \.self) { direction in
@@ -820,7 +863,7 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .sectionCard(cornerRadius: 18)
+        .airnodCard(cornerRadius: 18)
     }
 
     private var headMouseCard: some View {
@@ -871,7 +914,7 @@ struct SettingsView: View {
             }
         }
         .padding(16)
-        .sectionCard(cornerRadius: 18)
+        .airnodCard(cornerRadius: 18)
     }
 
     private func directionRow(_ direction: GestureDirection) -> some View {
@@ -940,7 +983,7 @@ struct SettingsView: View {
                 state.applyChanges()
                 state.onTestDirection?(direction)
             }
-            .controlSize(.small)
+            .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 12, verticalPadding: 4))
         }
     }
 
@@ -1023,7 +1066,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .sectionCard(cornerRadius: 18)
+        .airnodCard(cornerRadius: 18)
     }
 
     private var toolsAndPermissionsCard: some View {
@@ -1035,55 +1078,56 @@ struct SettingsView: View {
                 Button("Install CLI (~/.local/bin)") {
                     state.onInstallCLI?()
                 }
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 12, verticalPadding: 5))
                 Button("Open Config JSON") {
                     state.onOpenConfigFile?()
                 }
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 12, verticalPadding: 5))
+                Button("Welcome Guide...") {
+                    state.onOpenOnboardingGuide?()
+                }
+                .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 12, verticalPadding: 5))
                 Spacer()
                 Button("Accessibility Settings") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                         NSWorkspace.shared.open(url)
                     }
                 }
+                .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 14, verticalPadding: 5))
             }
-            .controlSize(.regular)
 
             if let banner = state.statusBanner {
                 Text(banner)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AirnodTheme.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .sectionCard(cornerRadius: 18)
+        .airnodCard(cornerRadius: 18)
     }
 
     private var infoPage: some View {
         VStack(spacing: 16) {
             VStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(white: 0.22))
-                        .frame(width: 76, height: 76)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                        )
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 38, weight: .medium))
-                        .foregroundStyle(.white)
+                    ConcentricRadarRings(size: 86)
+                    Image(systemName: "airpodspro")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(AirnodTheme.accent)
                 }
 
                 Text("Airnod")
                     .font(.title.bold())
+                    .foregroundStyle(AirnodTheme.textPrimary)
 
                 Text("Version \(state.appVersion) (Build \(state.buildNumber))")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AirnodTheme.textSecondary)
 
                 Text("AirPods head-gesture shortcuts, 45° spatial triggers, and Head Mouse control for macOS.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AirnodTheme.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
             }
@@ -1102,19 +1146,40 @@ struct SettingsView: View {
                 Divider()
                 HStack {
                     Text("GitHub Repository")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AirnodTheme.textSecondary)
                     Spacer()
                     Link(destination: state.githubRepoURL) {
                         HStack(spacing: 5) {
                             Text("github.com/RshiaRahmani/Airnod")
                             Image(systemName: "arrow.up.right.square")
                         }
+                        .foregroundStyle(AirnodTheme.lavenderLight)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .sectionCard(cornerRadius: 18)
+            .airnodCard(cornerRadius: 18)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Welcome Guide & Head Test")
+                            .font(.headline)
+                        Text("Revisit the interactive AirPods motion intro, macOS permissions checklist, and live head tracker calibration.")
+                            .font(.caption)
+                            .foregroundStyle(AirnodTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Show Guide Again") {
+                        state.onOpenOnboardingGuide?()
+                    }
+                    .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 16, verticalPadding: 6))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .airnodCard(cornerRadius: 18)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -1123,7 +1188,7 @@ struct SettingsView: View {
                             .font(.headline)
                         Text(state.updateStatusText ?? "Current version: v\(state.appVersion) (Build \(state.buildNumber))")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AirnodTheme.textSecondary)
                     }
                     Spacer()
                     if state.isCheckingUpdates {
@@ -1132,7 +1197,7 @@ struct SettingsView: View {
                     }
                     if let downloadURL = state.updateDownloadURL {
                         Link("Open Release", destination: downloadURL)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 14, verticalPadding: 6))
                     }
                     Button("Check for Updates") {
                         Task {
@@ -1140,12 +1205,12 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(state.isCheckingUpdates)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 16, verticalPadding: 6))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .sectionCard(cornerRadius: 18)
+            .airnodCard(cornerRadius: 18)
         }
     }
 
@@ -1165,17 +1230,19 @@ struct SettingsView: View {
             if let banner = state.statusBanner {
                 Text(banner)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AirnodTheme.textSecondary)
                     .lineLimit(2)
             }
             Spacer()
             Button("Reset Defaults") {
                 state.resetDefaults()
             }
+            .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 14, verticalPadding: 6))
+
             Button("Save & Apply") {
                 state.applyChanges()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AirnodPrimaryPillButtonStyle(horizontalPadding: 16, verticalPadding: 6))
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
@@ -1266,257 +1333,5 @@ struct SettingsView: View {
             0x73: "home", 0x77: "end", 0x74: "pageup", 0x79: "pagedown"
         ]
         return map[keyCode]
-    }
-}
-
-private struct LiveHeadOrbSection: View {
-    @ObservedObject var telemetry: MotionTelemetry
-    var showDwellProgress: Bool
-    var lastTriggeredDirection: GestureDirection?
-    var lastGestureText: String
-
-    var body: some View {
-        let pitchClamped = max(min(telemetry.centeredPitchDeg * 0.85, 40), -40)
-        let yawClamped = max(min(telemetry.centeredYawDeg * 0.85, 50), -50)
-        let rollClamped = max(min(telemetry.centeredRollDeg * 0.65, 30), -30)
-        let yawRad = yawClamped * .pi / 180.0
-        let pitchRad = pitchClamped * .pi / 180.0
-
-        return VStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(Color(white: 0.115))
-                    .frame(width: 156, height: 156)
-                    .overlay(
-                        Circle()
-                            .stroke(Color.white.opacity(0.10), lineWidth: 1)
-                    )
-
-                if showDwellProgress && telemetry.dwellProgress > 0 {
-                    Circle()
-                        .trim(from: 0, to: telemetry.dwellProgress)
-                        .stroke(Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                        .frame(width: 148, height: 148)
-                        .rotationEffect(.degrees(-90))
-                }
-
-                if let dir = lastTriggeredDirection {
-                    Circle()
-                        .stroke(Color.accentColor.opacity(0.85), lineWidth: 3)
-                        .frame(width: 152, height: 152)
-                        .transition(.opacity)
-                        .id(dir.rawValue + lastGestureText)
-                }
-
-                Circle()
-                    .fill(Color.cyan.opacity(0.85))
-                    .frame(width: 6, height: 6)
-                    .offset(
-                        x: -sin(yawRad) * 60,
-                        y: -sin(pitchRad) * 60
-                    )
-
-                RoundedReflectiveUserIcon(
-                    pitchDeg: pitchClamped,
-                    yawDeg: yawClamped,
-                    rollDeg: rollClamped
-                )
-            }
-            .frame(width: 156, height: 156)
-
-            Text(String(format: "P:%+.0f°  Y:%+.0f°", telemetry.centeredPitchDeg, telemetry.centeredYawDeg))
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct LiveSpeedBarsSection: View {
-    @ObservedObject var telemetry: MotionTelemetry
-    var threshold: Double
-
-    var body: some View {
-        VStack(spacing: 12) {
-            barRow(label: "Up / Down Speed", rate: abs(telemetry.pitchRate))
-            barRow(label: "Left / Right Speed", rate: abs(telemetry.yawRate))
-        }
-    }
-
-    private func barRow(label: String, rate: Double) -> some View {
-        let maxScale = 6.0
-        let normalizedRate = min(rate / maxScale, 1.0)
-        let normalizedThreshold = min(threshold / maxScale, 1.0)
-        let isTriggered = rate >= threshold
-
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(label)
-                Spacer()
-                Text(String(format: "%.2f / %.1f rad/s", rate, threshold))
-                    .monospacedDigit()
-                    .foregroundStyle(isTriggered ? .green : .secondary)
-            }
-            .font(.caption)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.secondary.opacity(0.2))
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isTriggered ? Color.green : Color.accentColor)
-                        .frame(width: geo.size.width * normalizedRate)
-                    Rectangle()
-                        .fill(Color.orange)
-                        .frame(width: 2)
-                        .offset(x: geo.size.width * normalizedThreshold)
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-}
-
-private struct BustDomeShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let w = rect.width
-        let h = rect.height
-        let r = min(w * 0.14, h * 0.32)
-        let k: CGFloat = 0.55228
-
-        path.move(to: CGPoint(x: rect.minX + r, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.maxY))
-        path.addCurve(
-            to: CGPoint(x: rect.maxX, y: rect.maxY - r),
-            control1: CGPoint(x: rect.maxX - r * (1 - k), y: rect.maxY),
-            control2: CGPoint(x: rect.maxX, y: rect.maxY - r * (1 - k))
-        )
-        let archH = rect.maxY - r - rect.minY
-        path.addCurve(
-            to: CGPoint(x: rect.midX, y: rect.minY),
-            control1: CGPoint(x: rect.maxX, y: rect.minY + archH * (1 - k)),
-            control2: CGPoint(x: rect.midX + (w * 0.5) * k, y: rect.minY)
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.minX, y: rect.maxY - r),
-            control1: CGPoint(x: rect.midX - (w * 0.5) * k, y: rect.minY),
-            control2: CGPoint(x: rect.minX, y: rect.minY + archH * (1 - k))
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.minX + r, y: rect.maxY),
-            control1: CGPoint(x: rect.minX, y: rect.maxY - r * (1 - k)),
-            control2: CGPoint(x: rect.minX + r * (1 - k), y: rect.maxY)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
-private struct RoundedReflectiveUserIcon: View {
-    var pitchDeg: Double
-    var yawDeg: Double
-    var rollDeg: Double
-
-    var body: some View {
-        let yawNorm = yawDeg / 50.0
-        let pitchNorm = pitchDeg / 40.0
-        let lightCenter = UnitPoint(
-            x: 0.35 + yawNorm * 0.18,
-            y: 0.25 + pitchNorm * 0.18
-        )
-
-        VStack(spacing: 7) {
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color.white,
-                                Color(white: 0.84),
-                                Color(white: 0.54),
-                                Color(white: 0.34)
-                            ],
-                            center: lightCenter,
-                            startRadius: 2,
-                            endRadius: 34
-                        )
-                    )
-                Ellipse()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.white.opacity(0.82), Color.white.opacity(0.0)],
-                            center: .center,
-                            startRadius: 1,
-                            endRadius: 12
-                        )
-                    )
-                    .frame(width: 22, height: 12)
-                    .offset(x: -5 + yawNorm * 5, y: -11 + pitchNorm * 5)
-                Circle()
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.65),
-                                Color.cyan.opacity(0.28),
-                                Color.white.opacity(0.08)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.2
-                    )
-            }
-            .frame(width: 42, height: 42)
-            .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
-
-            ZStack {
-                BustDomeShape()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color.white.opacity(0.96),
-                                Color(white: 0.78),
-                                Color(white: 0.48),
-                                Color(white: 0.30)
-                            ],
-                            center: UnitPoint(x: 0.38 + yawNorm * 0.16, y: 0.18 + pitchNorm * 0.14),
-                            startRadius: 3,
-                            endRadius: 54
-                        )
-                    )
-                BustDomeShape()
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.60),
-                                Color.cyan.opacity(0.22),
-                                Color.white.opacity(0.06)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.2
-                    )
-            }
-            .frame(width: 74, height: 36)
-            .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-        }
-        .frame(width: 96, height: 96)
-        .rotation3DEffect(
-            .degrees(pitchDeg),
-            axis: (x: 1, y: 0, z: 0),
-            anchor: .center,
-            perspective: 0.5
-        )
-        .rotation3DEffect(
-            .degrees(-yawDeg),
-            axis: (x: 0, y: 1, z: 0),
-            anchor: .center,
-            perspective: 0.5
-        )
-        .rotationEffect(.degrees(-rollDeg), anchor: .center)
-        .animation(.linear(duration: 0.06), value: pitchDeg)
-        .animation(.linear(duration: 0.06), value: yawDeg)
-        .animation(.linear(duration: 0.06), value: rollDeg)
     }
 }

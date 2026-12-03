@@ -4,18 +4,18 @@ import AirnodCore
 import ServiceManagement
 import SwiftUI
 
-private final class WindowOpenFlag: @unchecked Sendable {
+private final class ThreadSafeFlag: @unchecked Sendable {
     private let lock = NSLock()
-    private var open = false
-    func set(_ value: Bool) {
+    private var value = false
+    func set(_ newValue: Bool) {
         lock.lock()
-        open = value
+        value = newValue
         lock.unlock()
     }
     func get() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return open
+        return value
     }
 }
 
@@ -24,7 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
     private var settingsWindow: NSWindow?
-    private let windowOpenFlag = WindowOpenFlag()
+    private let windowOpenFlag = ThreadSafeFlag()
+    private let onboardingTestFlag = ThreadSafeFlag()
     private var axPollTimer: Timer?
     private let tracker = HeadMotionTracker()
     private let mouseController = HeadMouseController()
@@ -41,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let isMonitorMode = CommandLine.arguments.contains("--monitor")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+
         if !isMonitorMode, let bundleID = Bundle.main.bundleIdentifier {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
                 .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
@@ -65,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             print("Airnod monitor started (threshold: \(config.detector.thresholdRadPerSec) rad/s)")
             print("[Diag] bundle=\(Bundle.main.bundlePath) ax=\(perms.ax) postEvent=\(perms.postEvent) motionAuth=\(motion.authorizationDescription) mouseEnabled=\(config.mouse.enabled)")
             fflush(stdout)
+        } else if !config.preferences.hasCompletedOnboarding {
+            openOnboardingGuide()
         } else if config.preferences.openWindowOnLaunch {
             openSettingsWindow()
         }
@@ -76,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if self.appState.accessibilityGranted != granted {
                     self.appState.accessibilityGranted = granted
                 }
+                self.appState.refreshMotionStatus()
             }
         }
     }
@@ -94,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         settingsWindow = nil
         windowOpenFlag.set(false)
+        appState.isTestingOnboardingTracker = false
+        onboardingTestFlag.set(false)
         if !config.preferences.keepRunningWhenClosed {
             NSApp.terminate(nil)
         }
@@ -173,6 +181,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.recenterCoordinates()
         }
 
+        appState.onRequestMotionAccess = { [weak self] in
+            self?.requestMotionAccess()
+        }
+
+        appState.onCompleteOnboarding = { [weak self] in
+            self?.completeOnboarding()
+        }
+
+        appState.onOpenOnboardingGuide = { [weak self] in
+            self?.openOnboardingGuide()
+        }
+
+        appState.onTestingOnboardingChanged = { [weak self] active in
+            self?.onboardingTestFlag.set(active)
+        }
+
         appState.onToggleTracking = { [weak self] in
             self?.toggleTracking()
         }
@@ -213,6 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let infoItem = NSMenuItem(title: "About & Check for Updates...", action: #selector(openInfoSection), keyEquivalent: "")
         infoItem.target = self
         menu.addItem(infoItem)
+
+        let guideItem = NSMenuItem(title: "Welcome Guide...", action: #selector(openOnboardingGuideAction), keyEquivalent: "")
+        guideItem.target = self
+        menu.addItem(guideItem)
 
         toggleMenuItem.target = self
         menu.addItem(toggleMenuItem)
@@ -301,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let throttle = SampleThrottle()
         let windowFlag = windowOpenFlag
+        let onboardingFlag = onboardingTestFlag
         let radToDeg = 180.0 / .pi
         let monitor = isMonitorMode
 
@@ -323,7 +352,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         tracker.onSample = { [weak self] sample in
-            mouseCtrl.process(sample)
+            if !onboardingFlag.get() {
+                mouseCtrl.process(sample)
+            }
             if monitor && throttle.shouldPrint() {
                 let p = String(format: "%+6.1f", sample.pitch * radToDeg)
                 let r = String(format: "%+6.1f", sample.roll * radToDeg)
@@ -382,6 +413,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             Task { @MainActor in
                 guard let self else { return }
+                if self.appState.isTestingOnboardingTracker {
+                    self.appState.lastOnboardingGesture = direction
+                    self.appState.onboardingDetectedDirections.insert(direction)
+                    self.appState.lastTriggeredDirection = direction
+                    NSSound(named: "Tink")?.play()
+                    return
+                }
                 guard !self.config.mouse.enabled else { return }
                 let action = self.config.action(for: direction)
                 self.appState.lastGestureText = "\(direction.symbol) \(direction.displayName) → \(action.serialized)"
@@ -475,7 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let window = NSWindow(contentViewController: hosting)
             window.title = "Airnod"
             window.appearance = NSAppearance(named: .darkAqua)
-            window.backgroundColor = NSColor(white: 0.10, alpha: 1.0)
+            window.backgroundColor = NSColor(srgbRed: 49 / 255.0, green: 49 / 255.0, blue: 49 / 255.0, alpha: 1.0)
             window.titlebarAppearsTransparent = true
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.setContentSize(NSSize(width: 900, height: 740))
@@ -491,18 +529,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func openControlsSection() {
+        appState.showOnboarding = false
         appState.selectedSection = .controls
         openSettingsWindow()
     }
 
     @objc private func openPreferencesSection() {
+        appState.showOnboarding = false
         appState.selectedSection = .preferences
         openSettingsWindow()
     }
 
     @objc private func openInfoSection() {
+        appState.showOnboarding = false
         appState.selectedSection = .info
         openSettingsWindow()
+    }
+
+    @objc private func openOnboardingGuideAction() {
+        openOnboardingGuide()
+    }
+
+    private func openOnboardingGuide() {
+        appState.onboardingDetectedDirections.removeAll()
+        appState.lastOnboardingGesture = nil
+        appState.refreshMotionStatus()
+        appState.showOnboarding = true
+        openSettingsWindow()
+    }
+
+    private func completeOnboarding() {
+        appState.isTestingOnboardingTracker = false
+        appState.hasCompletedOnboarding = true
+        appState.showOnboarding = false
+        appState.applyChanges()
+        if !isTrackingEnabled {
+            startTrackingIfPossible()
+            refreshUI()
+        }
+    }
+
+    private func requestMotionAccess() {
+        let status = HeadMotionTracker.currentStatus()
+        if status.authorizationState == .denied || status.authorizationState == .restricted {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Motion") {
+                NSWorkspace.shared.open(url)
+            }
+        } else {
+            startTrackingIfPossible()
+            refreshUI()
+            if HeadMotionTracker.currentStatus().authorizationState == .notDetermined,
+               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Motion") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        appState.refreshMotionStatus()
     }
 
     @objc private func toggleTracking() {

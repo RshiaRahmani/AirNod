@@ -312,23 +312,26 @@ public struct AppPreferences: Codable, Sendable, Equatable {
     public var openWindowOnLaunch: Bool
     public var keepRunningWhenClosed: Bool
     public var soundFeedback: Bool
+    public var hasCompletedOnboarding: Bool
 
     public init(
         showInDock: Bool = false,
         showInMenuBar: Bool = true,
         openWindowOnLaunch: Bool = true,
         keepRunningWhenClosed: Bool = true,
-        soundFeedback: Bool = false
+        soundFeedback: Bool = false,
+        hasCompletedOnboarding: Bool = false
     ) {
         self.showInDock = showInDock
         self.showInMenuBar = (!showInDock && !showInMenuBar) ? true : showInMenuBar
         self.openWindowOnLaunch = openWindowOnLaunch
         self.keepRunningWhenClosed = keepRunningWhenClosed
         self.soundFeedback = soundFeedback
+        self.hasCompletedOnboarding = hasCompletedOnboarding
     }
 
     enum CodingKeys: String, CodingKey {
-        case visibility, showInDock, showInMenuBar, openWindowOnLaunch, keepRunningWhenClosed, soundFeedback
+        case visibility, showInDock, showInMenuBar, openWindowOnLaunch, keepRunningWhenClosed, soundFeedback, hasCompletedOnboarding
     }
 
     public init(from decoder: Decoder) throws {
@@ -354,6 +357,7 @@ public struct AppPreferences: Codable, Sendable, Equatable {
         self.openWindowOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
         self.keepRunningWhenClosed = try container.decodeIfPresent(Bool.self, forKey: .keepRunningWhenClosed) ?? true
         self.soundFeedback = try container.decodeIfPresent(Bool.self, forKey: .soundFeedback) ?? false
+        self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -363,6 +367,7 @@ public struct AppPreferences: Codable, Sendable, Equatable {
         try container.encode(openWindowOnLaunch, forKey: .openWindowOnLaunch)
         try container.encode(keepRunningWhenClosed, forKey: .keepRunningWhenClosed)
         try container.encode(soundFeedback, forKey: .soundFeedback)
+        try container.encode(hasCompletedOnboarding, forKey: .hasCompletedOnboarding)
     }
 }
 

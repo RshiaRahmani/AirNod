@@ -1,19 +1,31 @@
 import CoreMotion
 import Foundation
 
+public enum MotionAuthorizationState: String, Sendable, Equatable {
+    case notDetermined
+    case restricted
+    case denied
+    case authorized
+    case unknown
+}
+
 public struct MotionStatus: Sendable {
     public let isAvailable: Bool
     public let authorizationStatus: CMAuthorizationStatus
     public let isActive: Bool
 
-    public var authorizationDescription: String {
+    public var authorizationState: MotionAuthorizationState {
         switch authorizationStatus {
-        case .notDetermined: return "notDetermined"
-        case .restricted: return "restricted"
-        case .denied: return "denied"
-        case .authorized: return "authorized"
-        @unknown default: return "unknown"
+        case .notDetermined: return .notDetermined
+        case .restricted: return .restricted
+        case .denied: return .denied
+        case .authorized: return .authorized
+        @unknown default: return .unknown
         }
+    }
+
+    public var authorizationDescription: String {
+        authorizationState.rawValue
     }
 }
 
