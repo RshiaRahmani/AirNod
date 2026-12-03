@@ -411,6 +411,18 @@ struct OnboardingView: View {
                     Text(state.isAirPodsConnected ? "AirPods connected — flick in any direction." : "Put on your AirPods to test live.")
                         .font(.subheadline)
                         .foregroundStyle(AirnodTheme.textSecondary)
+
+                    if !state.isTracking {
+                        HStack(spacing: 10) {
+                            Text("Tracker paused or Motion permission needed.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Button("Start Tracker") {
+                                state.onRequestMotionAccess?()
+                            }
+                            .buttonStyle(AirnodOutlinePillButtonStyle(horizontalPadding: 12, verticalPadding: 4))
+                        }
+                    }
                 }
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {

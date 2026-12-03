@@ -194,7 +194,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         appState.onTestingOnboardingChanged = { [weak self] active in
-            self?.onboardingTestFlag.set(active)
+            guard let self else { return }
+            self.onboardingTestFlag.set(active)
+            if active {
+                self.tracker.detector.config.advancedMode = false
+                self.tracker.detector.reset()
+                if !self.isTrackingEnabled {
+                    self.startTrackingIfPossible()
+                }
+                self.refreshUI()
+            } else {
+                self.tracker.detector.config = self.config.detector
+                self.tracker.detector.reset()
+            }
         }
 
         appState.onToggleTracking = { [weak self] in
