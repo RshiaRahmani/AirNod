@@ -327,7 +327,7 @@ final class AppState: ObservableObject {
     }
 
     let creatorName = "Arshia Rahmanin"
-    let githubRepoURL = URL(string: "https://github.com/RshiaRahmani/Airnod")!
+    let githubRepoURL = URL(string: "https://github.com/RshiaRahmani/AirNod")!
 
     func checkForUpdates() async {
         isCheckingUpdates = true
@@ -335,7 +335,7 @@ final class AppState: ObservableObject {
         updateStatusText = "Checking GitHub releases..."
         defer { isCheckingUpdates = false }
 
-        guard let apiURL = URL(string: "https://api.github.com/repos/RshiaRahmani/Airnod/releases/latest") else {
+        guard let apiURL = URL(string: "https://api.github.com/repos/RshiaRahmani/AirNod/releases/latest") else {
             updateStatusText = "Invalid update URL."
             return
         }
@@ -1137,7 +1137,7 @@ struct SettingsView: View {
                     Spacer()
                     Link(destination: state.githubRepoURL) {
                         HStack(spacing: 5) {
-                            Text("github.com/RshiaRahmani/Airnod")
+                            Text("github.com/RshiaRahmani/AirNod")
                             Image(systemName: "arrow.up.right.square")
                         }
                         .foregroundStyle(AirnodTheme.lavenderLight)

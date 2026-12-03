@@ -8,6 +8,22 @@ Track AirPods head position & fast directional flicks (`up`, `down`, `left`, `ri
 - Compatible AirPods / Beats with Spatial Audio / Head Tracking (AirPods Pro, AirPods Max, AirPods 3/4, Beats Fit Pro)
 - Swift 6.0+ / Xcode Command Line Tools (to build from source)
 
+## Install via Homebrew
+
+Install the `airnod` CLI (and build `Airnod.app`) from GitHub:
+
+```bash
+brew tap rshiarahmani/airnod https://github.com/RshiaRahmani/AirNod
+brew install --HEAD rshiarahmani/airnod/airnod
+```
+
+Or install the prebuilt `.app` + `airnod` CLI via Cask (once a GitHub Release with `Airnod.dmg` is published):
+
+```bash
+brew tap rshiarahmani/airnod https://github.com/RshiaRahmani/AirNod
+brew install --cask rshiarahmani/airnod/airnod
+```
+
 ## Quick Start (CLI)
 
 Build and run:
