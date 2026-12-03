@@ -1,23 +1,41 @@
-# Airnod
+![AirNod](assets/banner.jpg)
+
+# AirNod
 
 Track AirPods head position & fast directional flicks (`up`, `down`, `left`, `right`, plus optional 45° corners in Advanced Mode) on macOS to trigger media controls, Desktop/Space switching, keyboard shortcuts, Apple Shortcuts, shell commands, or Head Mouse cursor & click control — available as both a CLI (`airnod`) and a native macOS app (`Airnod.app` / `Airnod.dmg`).
 
 ## Requirements
 
-- macOS 14.0+ (Sonoma or newer)
+- macOS 14.0+ (Sonoma, Sequoia, or newer) — Universal binary (`arm64` Apple Silicon & `x86_64` Intel)
 - Compatible AirPods / Beats with Spatial Audio / Head Tracking (AirPods Pro, AirPods Max, AirPods 3/4, Beats Fit Pro)
-- Swift 6.0+ / Xcode Command Line Tools (to build from source)
+- Swift 6.0+ / Xcode Command Line Tools (only if building from source)
 
-## Install via Homebrew
+## How to Install
 
-Install the `airnod` CLI (and build `Airnod.app`) from GitHub:
+### Option 1: Download DMG (macOS Universal — `arm64` & `x86_64`)
+
+1. Download **`Airnod.dmg`** from the [Latest GitHub Release](https://github.com/RshiaRahmani/AirNod/releases/latest).
+2. Open `Airnod.dmg` and drag **`Airnod.app`** into **Applications**.
+3. Launch **Airnod** from Applications, then grant **Motion & Fitness** (and **Accessibility** if you use keyboard/mouse actions).
+4. *(Optional)* Open **Preferences** in Airnod and click **Install CLI (`~/.local/bin`)** to use `airnod` from Terminal.
+
+### Option 2: Install via Homebrew
+
+Install the `airnod` CLI and build `Airnod.app` from `main`:
 
 ```bash
 brew tap rshiarahmani/airnod https://github.com/RshiaRahmani/AirNod
 brew install --HEAD rshiarahmani/airnod/airnod
 ```
 
-Or install the prebuilt `.app` + `airnod` CLI via Cask (once a GitHub Release with `Airnod.dmg` is published):
+To copy the built app into `/Applications`:
+
+```bash
+cp -R "$(brew --prefix airnod)/Airnod.app" /Applications/Airnod.app
+open /Applications/Airnod.app
+```
+
+Or install the prebuilt `.app` + `airnod` CLI via Cask (from a published GitHub Release):
 
 ```bash
 brew tap rshiarahmani/airnod https://github.com/RshiaRahmani/AirNod

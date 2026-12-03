@@ -1,6 +1,6 @@
 cask "airnod" do
   version "1.0.0"
-  sha256 :no_check
+  sha256 "87041716546595445071b7c44c67e33bc710903ec0861fee2974e07b1a4a710b"
 
   url "https://github.com/RshiaRahmani/AirNod/releases/download/v#{version}/Airnod.dmg"
   name "Airnod"

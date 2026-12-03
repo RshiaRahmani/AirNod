@@ -7,21 +7,31 @@ class Airnod < Formula
   depends_on macos: :sonoma
 
   def install
-    system "swift", "build", "--disable-sandbox", "-c", "release"
-    bin_path = Utils.safe_popen_read(
-      "swift", "build", "--disable-sandbox", "-c", "release", "--show-bin-path"
-    ).chomp
+    system "swift", "build", "--disable-sandbox", "-c", "release", "--scratch-path", buildpath/".build"
 
-    bin.install "#{bin_path}/airnod"
+    airnod_bin = Dir[
+      "#{buildpath}/.build/out/Products/Release/airnod",
+      "#{buildpath}/.build/**/release/airnod",
+      "#{buildpath}/.build/**/Release/airnod",
+    ].find { |p| File.file?(p) && File.executable?(p) }
+    airnod_app_bin = Dir[
+      "#{buildpath}/.build/out/Products/Release/AirnodApp",
+      "#{buildpath}/.build/**/release/AirnodApp",
+      "#{buildpath}/.build/**/Release/AirnodApp",
+    ].find { |p| File.file?(p) && File.executable?(p) }
+
+    odie "Built binaries not found in #{buildpath}/.build" if airnod_bin.nil? || airnod_app_bin.nil?
 
     app_dir = prefix/"Airnod.app"
     (app_dir/"Contents/MacOS").mkpath
     (app_dir/"Contents/Resources").mkpath
 
-    cp "#{bin_path}/AirnodApp", app_dir/"Contents/MacOS/AirnodApp"
-    cp "#{bin_path}/airnod", app_dir/"Contents/MacOS/airnod"
+    cp airnod_app_bin, app_dir/"Contents/MacOS/AirnodApp"
+    cp airnod_bin, app_dir/"Contents/MacOS/airnod"
     cp "Resources/App-Info.plist", app_dir/"Contents/Info.plist"
     chmod 0755, [app_dir/"Contents/MacOS/AirnodApp", app_dir/"Contents/MacOS/airnod"]
+
+    bin.install airnod_bin => "airnod"
 
     iconset_dir = buildpath/"AppIcon.iconset"
     system "swift", "scripts/generate-icon.swift", iconset_dir

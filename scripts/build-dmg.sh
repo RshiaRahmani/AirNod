@@ -9,11 +9,11 @@ DMG_NAME="Airnod.dmg"
 DMG_PATH="$BUILD_DIR/$DMG_NAME"
 STAGE_DIR="$BUILD_DIR/dmg-staging"
 
-echo "==> Building release binaries..."
+echo "==> Building universal release binaries (arm64 + x86_64)..."
 cd "$ROOT_DIR"
-swift build -c release
+swift build -c release --arch arm64 --arch x86_64
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 APP_BIN="$BIN_DIR/AirnodApp"
 CLI_BIN="$BIN_DIR/airnod"
 
