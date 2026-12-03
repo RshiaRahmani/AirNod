@@ -429,30 +429,6 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(AirnodTheme.ringOuter)
-                        .frame(width: 34, height: 34)
-                    Circle()
-                        .fill(AirnodTheme.accent)
-                        .frame(width: 14, height: 14)
-                    Image(systemName: "airpodspro")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Airnod")
-                        .font(.headline)
-                        .foregroundStyle(AirnodTheme.textPrimary)
-                    Text("v\(state.appVersion) (\(state.buildNumber))")
-                        .font(.caption2)
-                        .foregroundStyle(AirnodTheme.textSecondary)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 12)
-
             VStack(spacing: 6) {
                 ForEach(SidebarSection.allCases) { section in
                     let isSelected = state.selectedSection == section
@@ -488,6 +464,7 @@ struct SettingsView: View {
                     .focusable(false)
                 }
             }
+            .padding(.top, 6)
 
             Spacer()
 
@@ -1107,32 +1084,31 @@ struct SettingsView: View {
         .airnodCard(cornerRadius: 18)
     }
 
+    @ViewBuilder
+    private var appIconView: some View {
+        if let icnsURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let nsImage = NSImage(contentsOf: icnsURL) {
+            Image(nsImage: nsImage)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 96, height: 96)
+        } else {
+            AirnodAppIconFallback(size: 96)
+        }
+    }
+
     private var infoPage: some View {
         VStack(spacing: 16) {
-            VStack(spacing: 10) {
-                ZStack {
-                    ConcentricRadarRings(size: 86)
-                    Image(systemName: "airpodspro")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(AirnodTheme.accent)
-                }
+            VStack(spacing: 6) {
+                appIconView
 
                 Text("Airnod")
                     .font(.title.bold())
                     .foregroundStyle(AirnodTheme.textPrimary)
-
-                Text("Version \(state.appVersion) (Build \(state.buildNumber))")
-                    .font(.subheadline)
-                    .foregroundStyle(AirnodTheme.textSecondary)
-
-                Text("AirPods head-gesture shortcuts, 45° spatial triggers, and Head Mouse control for macOS.")
-                    .font(.caption)
-                    .foregroundStyle(AirnodTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
 
             VStack(alignment: .leading, spacing: 12) {
                 Text("Creator & Repository")
@@ -1333,5 +1309,97 @@ struct SettingsView: View {
             0x73: "home", 0x77: "end", 0x74: "pageup", 0x79: "pagedown"
         ]
         return map[keyCode]
+    }
+}
+
+private struct AirnodAppIconFallback: View {
+    var size: CGFloat = 96
+
+    var body: some View {
+        let squircleSize = size * 0.84
+        let cornerRadius = squircleSize * 0.225
+        let u = size * 0.285
+        let earW = 0.125 * u
+        let earH = 0.340 * u
+        let earRim = 0.017 * u
+
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(white: 0.22), Color(white: 0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: squircleSize, height: squircleSize)
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .stroke(Color.white.opacity(0.14), lineWidth: max(1.0, size * 0.012))
+                )
+
+            ZStack {
+                Circle().fill(AirnodTheme.ringOuter).frame(width: size * 0.69, height: size * 0.69)
+                Circle().fill(AirnodTheme.ringMid).frame(width: size * 0.555, height: size * 0.555)
+                Circle().fill(AirnodTheme.ringInner).frame(width: size * 0.415, height: size * 0.415)
+                Circle().fill(AirnodTheme.lavenderLight).frame(width: size * 0.215, height: size * 0.215)
+
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 236 / 255, green: 238 / 255, blue: 252 / 255).opacity(0.92))
+                        .frame(width: (0.115 + 0.044) * u, height: (0.115 + 0.044) * u)
+                    Circle()
+                        .fill(Color(red: 122 / 255, green: 108 / 255, blue: 224 / 255))
+                        .frame(width: 0.115 * u, height: 0.115 * u)
+                }
+                .offset(y: 0.066 * u)
+
+                ForEach([-1.0, 1.0], id: \.self) { side in
+                    ZStack {
+                        Capsule()
+                            .fill(Color(red: 242 / 255, green: 243 / 255, blue: 254 / 255).opacity(0.94))
+                            .frame(width: earW + earRim * 2, height: earH + earRim * 2)
+                        Capsule()
+                            .fill(AirnodTheme.accent)
+                            .frame(width: earW, height: earH)
+                    }
+                    .offset(x: side * 0.512 * u, y: -0.375 * u)
+                }
+
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                .white,
+                                Color(red: 240 / 255, green: 242 / 255, blue: 254 / 255),
+                                Color(red: 218 / 255, green: 224 / 255, blue: 251 / 255)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: u, height: u)
+                    .shadow(color: .black.opacity(0.24), radius: 0.08 * u, y: 0.04 * u)
+                    .offset(y: -0.45 * u)
+
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 213 / 255, green: 218 / 255, blue: 250 / 255),
+                                Color(red: 193 / 255, green: 198 / 255, blue: 232 / 255),
+                                AirnodTheme.ringInner
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 1.69 * u, height: 0.72 * u)
+                    .shadow(color: .black.opacity(0.28), radius: 0.095 * u, y: 0.05 * u)
+                    .offset(y: 0.58 * u)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+        .frame(width: size, height: size)
     }
 }

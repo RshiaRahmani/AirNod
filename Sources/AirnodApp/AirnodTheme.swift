@@ -125,94 +125,6 @@ struct ConcentricRadarRings: View {
 
 // MARK: - Vector AirPods Case Reveal Artwork (Clean, Zero-Bounce)
 
-/// Sculpted AirPod Pro silhouette pointing outward on its side (`isLeft == true` points ear tip left).
-private struct AirPodSilhouetteView: View {
-    var isLeft: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width
-            let h = size.height
-
-            // Build right-facing silhouette in normalized 44x76 space, then mirror horizontally for left.
-            var transform = CGAffineTransform.identity
-            if isLeft {
-                transform = CGAffineTransform(translationX: w, y: 0).scaledBy(x: -1, y: 1)
-            }
-            let sx = w / 44.0
-            let sy = h / 76.0
-            let map = CGAffineTransform(scaleX: sx, y: sy).concatenating(transform)
-
-            // Stem + ergonomic acoustic body path
-            var podPath = Path()
-            // Start at top-left of bud head
-            podPath.move(to: CGPoint(x: 13, y: 7))
-            // Top curve across bud head toward right ear-tip side
-            podPath.addCurve(
-                to: CGPoint(x: 34, y: 17),
-                control1: CGPoint(x: 20, y: 2),
-                control2: CGPoint(x: 32, y: 6)
-            )
-            // Outer curve of head down to underside
-            podPath.addCurve(
-                to: CGPoint(x: 26, y: 31),
-                control1: CGPoint(x: 36, y: 24),
-                control2: CGPoint(x: 32, y: 30)
-            )
-            // Neck transition into slender stem (right edge)
-            podPath.addCurve(
-                to: CGPoint(x: 19, y: 39),
-                control1: CGPoint(x: 22, y: 32),
-                control2: CGPoint(x: 19.5, y: 35)
-            )
-            // Straight tapered stem down to rounded tip
-            podPath.addLine(to: CGPoint(x: 18, y: 68))
-            podPath.addCurve(
-                to: CGPoint(x: 10, y: 68),
-                control1: CGPoint(x: 17.6, y: 72.5),
-                control2: CGPoint(x: 10.4, y: 72.5)
-            )
-            // Stem left edge back up to bud head
-            podPath.addLine(to: CGPoint(x: 9.5, y: 31))
-            podPath.addCurve(
-                to: CGPoint(x: 13, y: 7),
-                control1: CGPoint(x: 4, y: 24),
-                control2: CGPoint(x: 5, y: 12)
-            )
-            podPath.closeSubpath()
-
-            let transformedPod = podPath.applying(map)
-            context.fill(
-                transformedPod,
-                with: .linearGradient(
-                    Gradient(colors: [Color.white, AirnodTheme.lavenderLight]),
-                    startPoint: CGPoint(x: w * 0.5, y: 0),
-                    endPoint: CGPoint(x: w * 0.5, y: h)
-                )
-            )
-            context.stroke(transformedPod, with: .color(AirnodTheme.ringInner.opacity(0.65)), lineWidth: 0.9)
-
-            // Silicone ear tip angled cleanly outward
-            var tipPath = Path()
-            tipPath.addEllipse(in: CGRect(x: 29, y: 11, width: 12, height: 15))
-            let transformedTip = tipPath.applying(map)
-            context.fill(transformedTip, with: .color(Color.white.opacity(0.95)))
-            context.stroke(transformedTip, with: .color(AirnodTheme.ringMid.opacity(0.55)), lineWidth: 0.8)
-
-            // Subtle black/slate acoustic sensor grille pill on bud face
-            var grillePath = Path()
-            grillePath.addRoundedRect(in: CGRect(x: 13.5, y: 14, width: 5.5, height: 10), cornerSize: CGSize(width: 2.7, height: 2.7))
-            context.fill(grillePath.applying(map), with: .color(AirnodTheme.ringMid.opacity(0.55)))
-
-            // Subtle stem silver/charcoal bottom cap
-            var capPath = Path()
-            capPath.addRoundedRect(in: CGRect(x: 10.5, y: 67.5, width: 7, height: 3.5), cornerSize: CGSize(width: 1.8, height: 1.8))
-            context.fill(capPath.applying(map), with: .color(AirnodTheme.ringInner))
-        }
-        .shadow(color: Color.black.opacity(0.24), radius: 5, y: 3)
-    }
-}
-
 struct AirPodsCaseOpenArtwork: View {
     var lidOpenProgressOverride: Double? = nil
     var podsEmergenceOverride: Double? = nil
@@ -241,16 +153,16 @@ struct AirPodsCaseOpenArtwork: View {
             ConcentricRadarRings(size: 310)
 
             ZStack {
-                // 1. Rear Open Lid Dome (only expands smoothly upward above seam, never sticking out sideways)
+                // 1. Rear Open Lid Dome (expands cleanly upward above seam)
                 if lid > 0.01 {
-                    let lidOpenHeight: CGFloat = 38 + CGFloat(lid) * 20
-                    let lidWidth: CGFloat = caseWidth - CGFloat(lid) * 10
+                    let lidOpenHeight: CGFloat = 38 + CGFloat(lid) * 32
+                    let lidWidth: CGFloat = caseWidth - CGFloat(lid) * 8
                     ZStack(alignment: .bottom) {
                         // Outer white/lavender open lid shell
                         UnevenRoundedRectangle(
                             topLeadingRadius: 34,
-                            bottomLeadingRadius: 12,
-                            bottomTrailingRadius: 12,
+                            bottomLeadingRadius: 14,
+                            bottomTrailingRadius: 14,
                             topTrailingRadius: 34,
                             style: .continuous
                         )
@@ -265,12 +177,12 @@ struct AirPodsCaseOpenArtwork: View {
                         .overlay(
                             UnevenRoundedRectangle(
                                 topLeadingRadius: 34,
-                                bottomLeadingRadius: 12,
-                                bottomTrailingRadius: 12,
+                                bottomLeadingRadius: 14,
+                                bottomTrailingRadius: 14,
                                 topTrailingRadius: 34,
                                 style: .continuous
                             )
-                            .stroke(AirnodTheme.ringInner.opacity(0.7), lineWidth: 1)
+                            .stroke(AirnodTheme.ringInner.opacity(0.75), lineWidth: 1)
                         )
 
                         // Inner contoured dark charging pocket inside the open lid
@@ -282,8 +194,8 @@ struct AirPodsCaseOpenArtwork: View {
                                     endPoint: .bottom
                                 )
                             )
-                            .frame(width: lidWidth - 16, height: max(10, lidOpenHeight - 12))
-                            .padding(.bottom, 3)
+                            .frame(width: lidWidth - 18, height: max(10, lidOpenHeight - 16))
+                            .padding(.bottom, 4)
                             .opacity(min(lid * 1.4, 1))
                     }
                     .offset(y: seamY - lidOpenHeight * 0.5 + 4)
@@ -320,17 +232,15 @@ struct AirPodsCaseOpenArtwork: View {
                     .opacity(max(0, 1.0 - lid * 2.0))
                 }
 
-                // 3. Emerging AirPods Pro (clipped cleanly above the bottom rim when emerging)
-                HStack(spacing: 10 + CGFloat(pods) * 14) {
-                    AirPodSilhouetteView(isLeft: true)
-                        .frame(width: 44, height: 76)
-                        .rotationEffect(.degrees(-pods * 8))
-                    AirPodSilhouetteView(isLeft: false)
-                        .frame(width: 44, height: 76)
-                        .rotationEffect(.degrees(pods * 8))
-                }
-                .offset(y: seamY + 6 - CGFloat(pods) * 58)
-                .opacity(lid > 0.20 ? min((lid - 0.20) * 2.2, 1.0) : 0.0)
+                // 3. Emerging AirPods Pro (Native SF Symbol two-tone rendering)
+                Image(systemName: "airpodspro")
+                    .font(.system(size: 64, weight: .regular))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Color.white, AirnodTheme.ringMid)
+                    .shadow(color: Color.black.opacity(0.28), radius: 6, y: 3)
+                    .scaleEffect(0.90 + CGFloat(pods) * 0.16)
+                    .offset(y: seamY - 12 - CGFloat(pods) * 64)
+                    .opacity(lid > 0.20 ? min((lid - 0.20) * 2.2, 1.0) : 0.0)
 
                 // 4. Front Lower Case Body (sits in front of tucked stems)
                 ZStack {
@@ -540,7 +450,7 @@ struct MinimalistHeadBustIcon: View {
             y: 0.28 + pitchNorm * 0.16
         )
 
-        VStack(spacing: 7) {
+        VStack(spacing: 5) {
             Circle()
                 .fill(
                     RadialGradient(
@@ -565,8 +475,8 @@ struct MinimalistHeadBustIcon: View {
                 .frame(width: 72, height: 34)
                 .shadow(color: .black.opacity(0.24), radius: 6, y: 3)
         }
-        .rotation3DEffect(.degrees(pitchDeg), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
-        .rotation3DEffect(.degrees(-yawDeg), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+        .rotation3DEffect(.degrees(pitchDeg), axis: (x: 1, y: 0, z: 0), perspective: 0.55)
+        .rotation3DEffect(.degrees(-yawDeg), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
         .rotationEffect(.degrees(-rollDeg))
     }
 }

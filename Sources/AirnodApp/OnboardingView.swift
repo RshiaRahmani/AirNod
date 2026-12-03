@@ -269,7 +269,7 @@ struct OnboardingView: View {
 
     private var permissionsSlide: some View {
         let motionReady = state.motionAuthorization == .authorized
-        let readyCount = [state.accessibilityGranted, motionReady, state.isAirPodsConnected].filter { $0 }.count
+        let readyCount = [state.accessibilityGranted, motionReady].filter { $0 }.count
 
         return HStack(spacing: 48) {
             VStack(spacing: 22) {
@@ -282,16 +282,16 @@ struct OnboardingView: View {
                             .frame(width: 72, height: 82)
                             .shadow(color: .black.opacity(0.22), radius: 10, y: 5)
 
-                        Image(systemName: readyCount == 3 ? "checkmark" : "gearshape.fill")
+                        Image(systemName: readyCount == 2 ? "checkmark" : "gearshape.fill")
                             .font(.system(size: 32, weight: .semibold))
                             .foregroundStyle(AirnodTheme.accent)
                     }
                 }
 
                 VStack(spacing: 6) {
-                    AirnodProgressTrack(progress: Double(readyCount) / 3.0)
+                    AirnodProgressTrack(progress: Double(readyCount) / 2.0)
                         .frame(width: 210)
-                    Text("\(readyCount) of 3 ready")
+                    Text("\(readyCount) of 2 ready")
                         .font(.caption)
                         .foregroundStyle(AirnodTheme.textSecondary)
                 }
@@ -329,16 +329,6 @@ struct OnboardingView: View {
                     actionTitle: "Allow",
                     onAction: {
                         state.onRequestMotionAccess?()
-                    }
-                )
-
-                permissionRow(
-                    title: "Spatial Audio",
-                    subtitle: "Sound Settings → AirPods Head Tracking",
-                    isReady: state.isAirPodsConnected,
-                    actionTitle: "Open",
-                    onAction: {
-                        state.openSpatialAudioSettings()
                     }
                 )
             }
